@@ -66,6 +66,16 @@ This document records all modifications made on top of upstream [sudiptacmd/home
 - **`Updater.kt`:** Pointed release repository to `ismail-almohammad/Homedroid-Legacy`.
 - **`Supervisor.kt`, `Alpine.kt`, `Domains.kt`, `Tailscale.kt`, `LlamaRuntime.kt`, `NetworkTools.kt`:** Replaced `Process.isAlive()`/`waitFor(timeout)`/`destroyForcibly()` with `ProcessCompat`.
 - **`RoutinesCore.kt` / `Routines.kt`:** Replaced `Pattern.asPredicate()` (API 26) and made scheduler startup lazy so background threads do not start unless AI/routines are enabled.
+- **Android 7.0 Modern TLS Root CA Trust (`network_security_config.xml` + `res/raw/legacy_root_cas.pem` + `Alpine.kt`):**
+  - Stock Android 7.0 (API 24) ships a 2016–2019 `/system/etc/security/cacerts/` store missing modern root CAs such as **ISRG Root X1** (Let's Encrypt, used by `dl-cdn.alpinelinux.org`) and **Sectigo E46/R46** (used by `api.github.com` and `ghcr.io`), causing `CertPathValidatorException: Trust anchor for certification path not found`.
+  - Added Android 7.0+ `android:networkSecurityConfig="@xml/network_security_config"` combining `<certificates src="system" />` with Mozilla's current public Root CA bundle (`res/raw/legacy_root_cas.pem`, 113 RSA/ECDSA root CAs), preserving full cryptographic TLS verification without weakening security.
+  - Extended `Alpine.repairTrust()` stage 1 to merge `R.raw.legacy_root_cas` into Alpine's `/etc/ssl/certs/ca-certificates.crt` if `apk` ever encounters TLS trust issues.
+- **Dedicated-Server Boot Autostart (`BootReceiver.kt`, `Config.kt`, `Dashboard.kt`, `AndroidManifest.xml`):**
+  - Added `QUICKBOOT_POWERON` intent filters alongside `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` for MediaTek/OEM fast-boot reliability.
+  - Added optional `openOnBoot` preference (exposed via `/api/settings`) so dedicated legacy server phones can launch `MainActivity` immediately after boot alongside `ServerService`.
+- **Zero-Config Permanent `.local` mDNS Hostname (`MdnsCore.kt`, `MdnsResponder.kt`, `ServerService.kt`, `MainActivity.kt`):**
+  - Added a lightweight (< 64 KB RAM) RFC 6762 mDNS responder inside `ServerService` advertising **`smarthome.local`** (configurable via `mdnsHostname` in `/api/settings`) for the device's live Wi-Fi IPv4 address.
+  - Automatically handles multicast (`224.0.0.251:5353`) and unicast/legacy queries (`QU=1` / non-5353 source ports for Windows 10/11 `dnscache`, macOS, iOS, Linux), holds a `WifiManager.MulticastLock`, and re-announces automatically after every reboot or DHCP IP change so `http://smarthome.local:8800`, `http://smarthome.local:8080`, and `ssh homedroid@smarthome.local -p 8022` stay permanently reachable without router or client setup.
 
 ---
 

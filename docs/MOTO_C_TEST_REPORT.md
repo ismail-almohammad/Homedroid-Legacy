@@ -1,0 +1,82 @@
+# Homedroid Legacy — Motorola Moto C XT1754 Real-Hardware Test Report
+
+**Date:** 2026-12-07  
+**Target Device:** Motorola Moto C (`XT1754`, codename `namath` / `namath_54`, Serial `ZW3228HJW9`)  
+**Hardware:** MediaTek MT6737M (quad-core ARMv7 Cortex-A53 in 32-bit `armeabi-v7a` mode), 1 GB RAM (`929,392 kB` / `907 MB` usable), 11 GB `/data` internal storage, Linux kernel `3.18.35+ #1 SMP PREEMPT armv7l`  
+**OS / Security State:** Stock Android 7.0 (API 24, `release-keys`, `ro.secure=1`, `ro.boot.flash.locked=1`, `verifiedbootstate=green`, **unrooted**)  
+**Tested Build:** `Homedroid Legacy v1.0.0-legacy.1` (`versionCode = 10001`, `minSdk = 24`, `targetSdk = 36`, strictly `armeabi-v7a`)
+
+---
+
+## 1. Release APK & Cryptographic Verification
+
+| Property | Value |
+|---|---|
+| **APK Filename** | `homedroid-legacy-1.0.0-legacy.1-armeabi-v7a.apk` |
+| **Size** | `43,801,377` bytes (`41.77 MiB`) |
+| **APK SHA-256** | `5003450f62545878b80b72fa20784806e9fdc1bab0fb7301479b658dd30ba7a8` |
+| **Signing Certificate DN** | `CN=Homedroid Legacy, OU=Android7 Port, O=Homedroid-Legacy, L=OpenSource, C=DE` |
+| **Signing Cert SHA-256** | `09750459fa12bc015262cf13cbc76d04f12f67b53e91b7da6a9eddd4420d8703` |
+| **apksigner Verification** | PASS |
+| **Bundled Native Binaries** | `lib/armeabi-v7a/{libsshd.so, libcaddy.so, libcloudflared.so, libtailscaled.so, libproot.so, libproot-loader.so}` |
+| **ARM64 / x86_64 Binaries** | None (`0` non-`armeabi-v7a` entries verified) |
+| **ELF32 / API 24 / RELR Audit** | All 6 `.so` binaries verified `ELF32 ARM`, zero `DT_ANDROID_RELR` / `0x6fffe00*`, zero `LIBC_O+` symbols |
+| **Unit Tests & Lint** | `CompatCoreTest`, `AlpineTrustCoreTest`, `MdnsCoreTest` (16/16 PASS); `lintVitalRelease` PASS (0 errors) |
+
+---
+
+## 2. 10-Point Real-Device Verification Matrix
+
+| # | Test Step | Result | Observed Real-Hardware Evidence |
+|---|---|---|---|
+| 1 | **Build ARMv7 APK** | PASS | `assembleRelease` + R8 minification + core-library NIO desugaring succeeded cleanly. |
+| 2 | **Own Keystore Signing** | PASS | Signed with custom release key (`CN=Homedroid Legacy`) and verified via `apksigner verify`. |
+| 3 | **ADB Install** | PASS | `adb install -r` streamed install returned `Success`; extracted only `/data/app/dev.homedroid-*/lib/arm/`. |
+| 4 | **App Launch** | PASS | `dev.homedroid/.MainActivity` cold-started in `636 ms` on Android 7.0 with zero crashes. |
+| 5 | **Logcat Audit** | PASS | `logcat -b crash` empty; zero `FATAL EXCEPTION`, `VerifyError`, `NoSuchMethodError`, `UnsatisfiedLinkError`, or `SIGSEGV`. |
+| 6 | **Server Startup** | PASS | Foreground `ServerService` (classic API 24 notification) started `libsshd.so` (`:8022`), `libcaddy.so` (`:8080`), Dashboard (`:8800`), and `MdnsResponder` (`224.0.0.251:5353`) with `restarts: 0`. |
+| 7 | **Wi-Fi Dashboard & File Server** | PASS | Accessed over Wi-Fi (`192.168.0.250:8800`) from a separate Windows PC: `POST /api/login` succeeded; `GET /api/status`, `/api/services`, `/api/modules`, `/api/settings`, `/api/files` returned valid JSON; File Server `PUT`/`GET`/`DELETE` on `~/www` round-tripped identically and served via Caddy `:8080`; heavy module `POST /api/modules/jellyfin/install` rejected cleanly with `HTTP 409 Conflict`. |
+| 8 | **SSH / SFTP & Caddy Transfer** | PASS | Added ED25519 key via `/api/ssh/keys`; `ssh homedroid@192.168.0.250 -p 8022` executed shell commands (`Linux localhost 3.18.35+ ... armv7l`). SFTP uploaded & downloaded a `32,861`-byte test payload (`SHA-256: AEC910618F64F3FF6800753CD3B890C9EDFD506867A4D132A7F95517511D087D`), and Caddy served the identical file over `http://192.168.0.250:8080/sftp-test.txt` (`SHA-256` exact match across upload, SFTP download, and HTTP download). |
+| 9 | **PRoot + Alpine `armhf`** | PASS | Installed Eclipse Mosquitto via `POST /api/modules/mosquitto/install` in `18 s`: downloaded `alpine-minirootfs-3.24.2-armhf.tar.gz` over verified HTTPS, validated SHA-256, extracted rootfs, executed `apk add mosquitto` inside our API-24 `libproot.so` + `libproot-loader.so`, and started `/usr/sbin/mosquitto` (`2.1.2`, TCP port `18830` verified over Wi-Fi). Interactive `alpine` shell confirmed `3.24.2`, `armhf`, `uid=0(root)`. Test module was removed afterward so no extra module auto-starts by default. |
+| 10 | **RAM, Stability & Reboot Autostart** | PASS | Measured under load and after full cold reboot (`adb reboot`): `557–585 MB` `MemAvailable` out of `907 MB` (`61–64%` free), `0.1–0.3%` idle CPU, `26–27 °C` battery temperature, `0` crashes, `0` daemon restarts, automatic startup of `ServerService` + `MainActivity` after reboot. |
+
+---
+
+## 3. Real-Hardware Bugs Discovered & Fixed During Testing
+
+1. **Android 7.0 Missing Modern Root CAs (`CertPathValidatorException`):**
+   - *Symptom:* First live test of `POST /api/modules/mosquitto/install` failed immediately with `java.security.cert.CertPathValidatorException: Trust anchor for certification path not found` because Android 7.0's 2017 `/system/etc/security/cacerts/` lacks **ISRG Root X1** (`dl-cdn.alpinelinux.org`) and **Sectigo E46/R46** (`api.github.com`, `ghcr.io`).
+   - *Fix:* Added `android:networkSecurityConfig="@xml/network_security_config"` combining `<certificates src="system" />` with Mozilla's current public Root CA bundle (`res/raw/legacy_root_cas.pem`, 113 RSA/ECDSA root CAs), and merged `R.raw.legacy_root_cas` into `Alpine.repairTrust()` stage 1. Verified both `api.github.com` and `dl-cdn.alpinelinux.org` over full TLS on the Moto C.
+2. **MediaTek Persistent Radio Processes (`com.mediatek.ims` Crash Popup):**
+   - *Symptom:* During the first cold reboot after aggressive debloating, `com.mediatek.ims` (`android:persistent="true"` on MT6737M) was still spawned by Android's radio framework and displayed an `Application Error: com.mediatek.ims` dialog because it had been disabled for user 0.
+   - *Fix:* Re-enabled `com.mediatek.ims`, `com.mediatek.wfo.impl`, and `com.mediatek.gba` and excluded them permanently from `tools/optimize-motoc.ps1`.
+3. **Permanent Zero-Config `.local` Hostname (`smarthome.local`):**
+   - Implemented an RFC 6762 mDNS responder (`MdnsCore.kt` + `MdnsResponder.kt`, `< 64 KB` RAM) inside `ServerService`, advertising `smarthome.local` on `224.0.0.251:5353` (handling both multicast and `QU=1`/legacy unicast queries, surviving reboots and DHCP IP changes automatically).
+   - *Verified live on Moto C (`wlan0`, `/proc/net/igmp` joined `224.0.0.251`):*
+     ```
+     UNICAST REPLY from 192.168.0.250:5353 (43 bytes): flags=8400 ip=192.168.0.250
+     MCAST RX from 192.168.0.250:5353 (43 bytes): flags=8400 last4=192.168.0.250
+     ```
+   - *Note:* Because mDNS (`224.0.0.251`) is link-local multicast, client devices must be on the same Wi-Fi/LAN broadcast domain (`192.168.0.0/24`). Because Android runs without root, privileged port `80` cannot be bound directly, so the permanent URLs are:
+     - Dashboard & File Server: `http://smarthome.local:8800`
+     - Caddy Web Server: `http://smarthome.local:8080`
+     - SSH / SFTP: `ssh homedroid@smarthome.local -p 8022`
+
+---
+
+## 4. Memory, Storage & Dedicated-Server Optimization Results
+
+Applied via [`tools/optimize-motoc.ps1`](../tools/optimize-motoc.ps1) (non-root ADB, since Moto C bootloader is locked `ro.boot.flash.locked=1`):
+
+| Metric | Before Optimization | After Optimization (Post-Cold-Reboot, Homedroid Running) |
+|---|---|---|
+| **3rd-Party Apps Installed** | 9 third-party apps (+ Homedroid) | **1 (`dev.homedroid` only)** |
+| **Google Services & OEM Bloatware** | Active (`gms`, `vending`, `chrome`, `youtube`, `gmail`, `photos`, Motorola/Wingtech bloat) | **Removed for user 0** (switched WebView to lightweight `com.google.android.webview` first) |
+| **`/data` Storage Used / Free** | `3.0 GB` used / `7.6 GB` free (`29%`) | **`418 MB` used / `10.5 GB` free (`4%` — `+2.6 GB` reclaimed)** |
+| **RAM Available (`MemAvailable`)** | ~`310–380 MB` with GMS + 3P apps | **`557–587 MB` / `907 MB` (`61–65%` free with Homedroid running)** |
+| **`dev.homedroid` Private PSS / Heap** | — | **`5.6 MB` PSS** (`3.7 MB` Dalvik alloc, `7.4 MB` Native alloc, `0 KB` swap) |
+| **`libsshd.so` RSS** | — | **`4.0–4.5 MB`** (`GOMEMLIMIT=16MiB`, `GOGC=25`) |
+| **`libcaddy.so` RSS** | — | **`25.4–25.7 MB`** (`GOMEMLIMIT=28MiB`, `GOGC=25`) |
+| **`libproot.so` + Alpine `mosquitto` RSS** | — | **`1.6 MB` (`libproot.so`) + `3.0 MB` (`mosquitto`)** |
+| **Idle CPU / Battery Temp (8 min post-reboot)** | — | **`0.1–0.3%` CPU / `26–27 °C`** |
+| **Boot Behavior** | Manual launch | **`autostart=true`, `openOnBoot=true`, `mdnsHostname="smarthome"`** — boots directly into Homedroid Legacy |

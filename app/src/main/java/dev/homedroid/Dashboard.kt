@@ -346,6 +346,7 @@ class Dashboard(private val ctx: Context) {
             .put("storageFreeMb", d.storageFreeMb)
             .put("storageTotalMb", d.storageTotalMb)
             .put("ips", jsonArray(d.ips))
+            .put("mdns", MdnsCore.fqdn(cfg.mdnsHostname) ?: JSONObject.NULL)
             .put("uptime", d.uptimeS)
             .put("running", ServerService.running)
             .put("version", ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
@@ -776,7 +777,9 @@ class Dashboard(private val ctx: Context) {
         return null
     }
 
-    private fun settings() = JSONObject().put("autostart", cfg.autostart).put("cameraEnabled", cfg.cameraEnabled).put("wolEnabled", cfg.wolEnabled)
+    private fun settings() = JSONObject().put("autostart", cfg.autostart).put("openOnBoot", cfg.openOnBoot)
+        .put("mdnsHostname", cfg.mdnsHostname)
+        .put("cameraEnabled", cfg.cameraEnabled).put("wolEnabled", cfg.wolEnabled)
         .put("dashboardPort", cfg.dashboardPort).put("sshPort", cfg.sshPort).put("webPort", cfg.webPort)
         .put("appsDns", cfg.appsDns)
 
@@ -792,6 +795,15 @@ class Dashboard(private val ctx: Context) {
         }
         if (body.has("autostart") && body.opt("autostart") !is Boolean) return Response.error(400, "Invalid startup preference")
         if (body.has("autostart")) cfg.autostart = body.getBoolean("autostart")
+        if (body.has("openOnBoot") && body.opt("openOnBoot") !is Boolean) return Response.error(400, "Invalid startup preference")
+        if (body.has("openOnBoot")) cfg.openOnBoot = body.getBoolean("openOnBoot")
+        if (body.has("mdnsHostname")) {
+            val nextHost = MdnsCore.normalizeHostname(body.optString("mdnsHostname"))
+            if (nextHost != cfg.mdnsHostname) {
+                cfg.mdnsHostname = nextHost
+                if (ServerService.running) ServerService.restart(ctx)
+            }
+        }
         if (body.has("appsDns")) {
             val dns = DnsConfig.parseCustom(body.optString("appsDns"))
                 ?: return Response.error(400, "Enter up to three IP addresses, like 1.1.1.1, 9.9.9.9")

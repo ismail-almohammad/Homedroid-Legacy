@@ -17,6 +17,7 @@ are the patch files in `native/patches/`.
 | github.com/pkg/sftp | see `native/sshd/go.sum` | BSD-2-Clause | https://github.com/pkg/sftp |
 | xterm.js and its fit addon (web terminal, in `app/src/main/assets/vendor`) | 6.0.0 / 0.11.0 | MIT | https://github.com/xtermjs/xterm.js |
 | JetBrains Mono (bundled terminal font) | 2.304 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
+| Mozilla NSS Root CA Certificates (`app/src/main/res/raw/legacy_root_cas.pem`) | curl.se extract (2026) | MPL-2.0 | https://curl.se/docs/caextract.html |
 
 ## Dashboard module artwork
 

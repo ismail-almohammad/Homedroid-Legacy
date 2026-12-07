@@ -5,15 +5,29 @@
   </picture>
 </p>
 
-# Homedroid: turn an old Android phone into a home server
+# Homedroid Legacy — Android 7.0 (API 24) / ARMv7 / 1 GB RAM Port
 
-[![Release](https://img.shields.io/github/v/release/sudiptacmd/homedroid?include_prereleases&label=release&color=2ea043)](https://github.com/sudiptacmd/homedroid/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/sudiptacmd/homedroid/build.yml?branch=main)](https://github.com/sudiptacmd/homedroid/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/ismail-almohammad/Homedroid-Legacy?include_prereleases&label=release&color=2ea043)](https://github.com/ismail-almohammad/Homedroid-Legacy/releases)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-3ddc84)](LICENSE)
-![Android 9+](https://img.shields.io/badge/Android-9%2B-3ddc84)
+![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3ddc84)
+![ARMv7](https://img.shields.io/badge/ABI-armeabi--v7a-00b4d8)
+![1 GB RAM](https://img.shields.io/badge/RAM-1%20GB%20optimized-f59e0b)
 ![No root](https://img.shields.io/badge/root-not%20needed-00e5ff)
 
-**[Website](https://homedroid.seltiv.com/) · [Video guides](https://homedroid.seltiv.com/guides/) · [Download 1.0.0](https://github.com/sudiptacmd/homedroid/releases/tag/v1.0.0) · [Desktop companion](#homedroid-desktop) · [Send feedback](https://github.com/sudiptacmd/homedroid/issues/new/choose)**
+> **Homedroid Legacy** is an Android 7.0 (API 24) / 32-bit ARMv7 (`armeabi-v7a`) / 1 GB RAM compatibility fork of [sudiptacmd/homedroid](https://github.com/sudiptacmd/homedroid) (`v1.0.0`, GPL-3.0, originally created by Sudipta Goswami), built and verified on real **Motorola Moto C XT1754** hardware (MediaTek MT6737M, Linux kernel `3.18.35+`).
+>
+> **Documentation & Scripts:**
+> - [Android 7.0 Compatibility Report](docs/ANDROID7_COMPATIBILITY_REPORT.md)
+> - [Documented Android 7.0, ARMv7 & 1 GB RAM Patches](docs/ANDROID7_PATCHES.md)
+> - [Unsupported & Restricted Features](docs/UNSUPPORTED_FEATURES.md)
+> - [Motorola Moto C Hardware Test Report](docs/MOTO_C_TEST_REPORT.md)
+> - [Reproducible ARMv7 Build Script](tools/build-legacy-apk.ps1) · [Moto C Dedicated-Server Optimization Script](tools/optimize-motoc.ps1)
+
+---
+
+## Upstream Homedroid Overview
+
+**[Upstream Website](https://homedroid.seltiv.com/) · [Video guides](https://homedroid.seltiv.com/guides/) · [Legacy Releases](https://github.com/ismail-almohammad/Homedroid-Legacy/releases) · [Desktop companion](#homedroid-desktop)**
 
 That phone in your drawer still has a CPU, a camera, Wi-Fi and storage. It can do more than
 hold a charge badly. **Homedroid turns an old Android phone into a self-hosted home server**:

@@ -161,9 +161,12 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
      */
     private fun repairTrust(stage: Int, log: (String) -> Unit): Boolean = try {
         if (stage == 1) {
+            val bundled = runCatching {
+                ctx.resources.openRawResource(R.raw.legacy_root_cas).bufferedReader().use { it.readText() }
+            }.getOrDefault("")
             val files = ANDROID_CA_DIRS.flatMap { File(it).listFiles()?.toList().orEmpty() }
                 .filter { it.isFile && it.length() in 1..65536 }
-                .map { runCatching { it.readText() }.getOrDefault("") }
+                .map { runCatching { it.readText() }.getOrDefault("") } + listOf(bundled)
             val bundle = File(root, "etc/ssl/certs/ca-certificates.crt")
             val old = if (bundle.exists()) bundle.readText() else ""
             val merged = AlpineTrustCore.mergeBundle(old, files)

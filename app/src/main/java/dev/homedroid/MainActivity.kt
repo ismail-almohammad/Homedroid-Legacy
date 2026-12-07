@@ -205,7 +205,10 @@ class MainActivity : MobileActivity() {
         return hero
     }
 
-    private fun dashboardUrl(): String? = Device.localIps().firstOrNull()?.let { "http://$it:${cfg.dashboardPort}" }
+    private fun dashboardUrl(): String? = Device.localIps().firstOrNull()?.let { ip ->
+        val host = MdnsCore.fqdn(cfg.mdnsHostname) ?: ip
+        "http://$host:${cfg.dashboardPort}"
+    }
 
     private fun share() {
         val address = dashboardUrl() ?: return design.snackbar(getString(R.string.home_connect_wifi_share))

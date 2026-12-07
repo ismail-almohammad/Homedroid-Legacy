@@ -89,6 +89,16 @@ class Config(ctx: Context) {
         get() = prefs.getBoolean("autostart", true)
         set(v) = prefs.edit().putBoolean("autostart", v).apply()
 
+    /** Dedicated-server mode: also bring MainActivity to the front after boot. */
+    var openOnBoot: Boolean
+        get() = prefs.getBoolean("open_on_boot", false)
+        set(v) = prefs.edit().putBoolean("open_on_boot", v).apply()
+
+    /** Fixed local mDNS hostname (without .local), e.g. "smarthome" -> smarthome.local. */
+    var mdnsHostname: String
+        get() = MdnsCore.normalizeHostname(prefs.getString("mdns_hostname", MdnsCore.DEFAULT_HOSTNAME).orEmpty())
+        set(v) = prefs.edit().putString("mdns_hostname", MdnsCore.normalizeHostname(v)).apply()
+
     var sshEnabled: Boolean
         get() = prefs.getBoolean("ssh", true)
         set(v) = prefs.edit().putBoolean("ssh", v).apply()
