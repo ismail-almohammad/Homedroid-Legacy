@@ -47,6 +47,10 @@ class ServerService : Service() {
         var supervisor: Supervisor? = null
             private set
 
+        @Volatile
+        var memoryTier: MemoryTierManager? = null
+            private set
+
         val running get() = supervisor != null
 
         /** Includes startup/restarts, while the supervisor may be temporarily absent. */
@@ -146,6 +150,7 @@ class ServerService : Service() {
     private val installer = Executors.newSingleThreadExecutor()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private var dashboard: Dashboard? = null
+    private var mdns: MdnsResponder? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -164,6 +169,8 @@ class ServerService : Service() {
         wifiLock = applicationContext.getSystemService(WifiManager::class.java)
             ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "homedroid:server")
             ?.apply { setReferenceCounted(false); acquire() }
+        val tier = MemoryTierManager(this).also { it.start() }
+        memoryTier = tier
         worker.execute(::launch)
         dashboard = Dashboard(this).also {
             try {
@@ -172,8 +179,10 @@ class ServerService : Service() {
                 Jobs.line("dashboard could not start: ${e.message}")
             }
         }
+        mdns = MdnsResponder(this).also { it.start() }
         current = this
         val lowRam = Compat.isLowRamDevice(this)
+        scheduler.scheduleWithFixedDelay({ runCatching { tier.tick() } }, 30, 30, TimeUnit.SECONDS)
         scheduler.scheduleWithFixedDelay(::checkAutoDeploys, AUTO_DEPLOY_MINUTES, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
         // Phones joining or leaving change the balancer's upstreams.
         scheduler.scheduleWithFixedDelay({
@@ -191,7 +200,7 @@ class ServerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_RESTART -> worker.execute { shutdown(); launch() }
+            ACTION_RESTART -> worker.execute { shutdown(); launch(); mdns?.restart() }
             ACTION_INSTALL, ACTION_UNINSTALL, ACTION_CLEAR, ACTION_UPDATE -> {
                 val id = intent.getStringExtra(EXTRA_APP)
                 val action = intent.action!!
@@ -234,6 +243,10 @@ class ServerService : Service() {
         scheduler.shutdownNow()
         worker.execute(::shutdown)
         CameraService.stop(this)
+        memoryTier?.stop()
+        memoryTier = null
+        mdns?.stop()
+        mdns = null
         dashboard?.stop()
         val app = applicationContext
         Thread({ runCatching { StatusWidget.refresh(app) } }, "widget").start()
@@ -480,9 +493,11 @@ class ServerService : Service() {
     /** Pulls [app]'s images and runs its install script; returns an error, or null. */
     private fun installApp(app: AppDef, apps: Apps, alpine: Alpine, paths: Paths): String? {
         val arch = Oci.archFor(paths.libDir)
-        LegacyProfileCore.blockedReason(app.id, app.arches, arch, Compat.isLowRamDevice(this))?.let {
+        val cfg = Config(this)
+        LegacyProfileCore.blockedReason(app.id, app.arches, arch, Compat.isLowRamDevice(this), smartTier = cfg.smartMemoryTier)?.let {
             throw java.io.IOException("${app.name}: $it")
         }
+        memoryTier?.prepareForApp(app.id)
         alpine.ensure(Jobs::line)
         for ((key, ref) in app.images) {
             val dir = apps.imageDir(app, key)

@@ -539,9 +539,23 @@ class MainActivity : MobileActivity() {
             spoken = getString(R.string.home_load_spoken, String.format(uiLocale, "%.0f", load)))
 
         val ramUsed = 1f - dev.ramFreeMb.toFloat() / dev.ramTotalMb.coerceAtLeast(1)
-        memory.set(gb(dev.ramFreeMb), getString(R.string.home_free_of, gb(dev.ramTotalMb, 0)), ramUsed, if (ramUsed >= 0.9f) Tone.Warning else Tone.Primary)
+        val tierSub = if (cfg.smartMemoryTier) {
+            val budgetGb = MemoryTierCore.effectiveBudgetMb(cfg.offloadPoolBudgetMb, dev.storageFreeMb, 0L) / 1024.0
+            val zramPart = if (dev.zramTotalMb > 0) " + ${dev.zramTotalMb} MB ZRAM" else ""
+            val poolPart = if (budgetGb >= 0.5) String.format(uiLocale, " · %.1f GB Smart Pool", budgetGb) else ""
+            getString(R.string.home_free_of, gb(dev.ramTotalMb, 0)) + zramPart + poolPart
+        } else {
+            getString(R.string.home_free_of, gb(dev.ramTotalMb, 0))
+        }
+        memory.set(gb(dev.ramFreeMb), tierSub, ramUsed, if (ramUsed >= 0.9f) Tone.Warning else Tone.Primary)
         val diskUsed = 1f - dev.storageFreeMb.toFloat() / dev.storageTotalMb.coerceAtLeast(1)
-        storage.set(gb(dev.storageFreeMb), getString(R.string.home_free_of, gb(dev.storageTotalMb, 0)), diskUsed,
+        val sdVol = runCatching { Storage.volumes(this).firstOrNull { it.removable } }.getOrNull()
+        val sdPart = sdVol?.let {
+            val target = it.root.takeIf { f -> f.exists() } ?: it.appDir
+            val sdTotalMb = (target?.totalSpace ?: 0L) shr 20
+            if (sdTotalMb > 0) " · SD ${gb(sdTotalMb)} (Data)" else ""
+        }.orEmpty()
+        storage.set(gb(dev.storageFreeMb), getString(R.string.home_free_of, gb(dev.storageTotalMb, 0)) + sdPart, diskUsed,
             when { diskUsed >= 0.95f -> Tone.Error; diskUsed >= 0.85f -> Tone.Warning; else -> Tone.Primary })
         val rx = m?.optLong("rxBps", 0) ?: 0
         val tx = m?.optLong("txBps", 0) ?: 0

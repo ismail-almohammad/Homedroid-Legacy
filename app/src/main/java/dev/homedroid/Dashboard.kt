@@ -241,6 +241,7 @@ class Dashboard(private val ctx: Context) {
             seg.firstOrNull() == "firewall" -> firewall.handle(r, seg.drop(1))
             seg.firstOrNull() == "ui" && seg.getOrNull(1) == "prefs" -> uiPrefs.handle(r, seg.drop(2))
             r.method == "GET" && seg == listOf("status") -> Response.json(status())
+            seg.firstOrNull() == "memory-tier" -> memoryTierRoute(r, seg.drop(1))
             // Everything the overview shows, in one request instead of four.
             r.method == "GET" && seg == listOf("overview") -> Response.json(
                 JSONObject().put("status", status()).put("modules", modules()).put("deploys", deploysJson()).put("services", servicesJson())
@@ -347,6 +348,7 @@ class Dashboard(private val ctx: Context) {
             .put("storageTotalMb", d.storageTotalMb)
             .put("ips", jsonArray(d.ips))
             .put("mdns", MdnsCore.fqdn(cfg.mdnsHostname) ?: JSONObject.NULL)
+            .put("memoryTier", ServerService.memoryTier?.statusJson() ?: MemoryTierManager.snapshotJson(ctx))
             .put("uptime", d.uptimeS)
             .put("running", ServerService.running)
             .put("version", ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
@@ -395,9 +397,11 @@ class Dashboard(private val ctx: Context) {
             )
         })
         val ociArch = runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm")
+        val tierMgr = ServerService.memoryTier
         val catalog = jsonArray(apps.catalog.map { a ->
             val installed = apps.isInstalled(a)
-            val blocked = LegacyProfileCore.blockedReason(a.id, a.arches, ociArch, lowRam)
+            val blocked = LegacyProfileCore.blockedReason(a.id, a.arches, ociArch, lowRam, smartTier = cfg.smartMemoryTier)
+            val hibernated = installed && cfg.smartMemoryTier && tierMgr?.isHibernated(a.id) == true
             val o = JSONObject()
                 .put("id", a.id)
                 .put("name", a.name)
@@ -409,10 +413,14 @@ class Dashboard(private val ctx: Context) {
                 .put("kind", "app")
                 .put("installed", installed)
                 .put("enabled", !cfg.isDisabled(a.id))
+                .put("hibernated", hibernated)
                 .put("storageLabel", a.storageLabel ?: JSONObject.NULL)
                 .put("storageDir", cfg.storageDir(a) ?: JSONObject.NULL)
                 .put("sharedWith", jsonArray(apps.sharing(a).map { it.name }))
             if (blocked != null && !installed) o.put("notice", blocked)
+            else if (lowRam && cfg.smartMemoryTier && LegacyProfileCore.isExclusiveHeavy32Bit(a.id) && !installed) {
+                o.put("notice", "Runs in Smart Memory Tiering Exclusive Mode (idle apps hibernate automatically; 4 GB internal flash spill pool)")
+            }
             var mcState: MinecraftCore.State? = null
             if (installed) {
                 AppUpdates.statusFor(ctx, apps, alpine, a)?.let { o.put("update", it.toJson()) }
@@ -616,7 +624,7 @@ class Dashboard(private val ctx: Context) {
         when (action) {
             "install" -> {
                 val arch = runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm")
-                LegacyProfileCore.blockedReason(app.id, app.arches, arch, lowRam)?.let {
+                LegacyProfileCore.blockedReason(app.id, app.arches, arch, lowRam, smartTier = cfg.smartMemoryTier)?.let {
                     return Response.error(409, "${app.name}: $it")
                 }
                 ServerService.install(ctx, app)
@@ -639,7 +647,17 @@ class Dashboard(private val ctx: Context) {
             }
             "enable", "disable" -> {
                 cfg.setDisabled(app.id, action == "disable")
+                if (action == "enable") ServerService.memoryTier?.prepareForApp(app.id)
                 ServerService.restart(ctx)
+            }
+            "hibernate" -> {
+                if (!apps.isInstalled(app)) return Response.error(409, "${app.name} isn't installed")
+                val ok = ServerService.memoryTier?.hibernate(app.id) == true
+                if (!ok) return Response.error(409, "Could not hibernate ${app.name}")
+            }
+            "wake" -> {
+                if (!apps.isInstalled(app)) return Response.error(409, "${app.name} isn't installed")
+                ServerService.memoryTier?.wake(app.id)
             }
             else -> return Response.error(400, "unknown action $action")
         }
@@ -777,8 +795,35 @@ class Dashboard(private val ctx: Context) {
         return null
     }
 
+    private fun memoryTierRoute(r: Request, seg: List<String>): Response {
+        val mgr = ServerService.memoryTier
+        return when {
+            r.method == "GET" && seg.isEmpty() -> Response.json(mgr?.statusJson() ?: MemoryTierManager.snapshotJson(ctx))
+            r.method == "POST" && seg == listOf("hibernate") -> {
+                val id = r.json().optString("app").trim()
+                if (id.isEmpty()) return Response.error(400, "Missing app id")
+                if (mgr?.hibernate(id) == true) Response.json(mgr.statusJson())
+                else Response.error(409, "Could not hibernate $id")
+            }
+            r.method == "POST" && seg == listOf("wake") -> {
+                val id = r.json().optString("app").trim()
+                if (id.isEmpty()) return Response.error(400, "Missing app id")
+                mgr?.wake(id)
+                Response.json(mgr?.statusJson() ?: MemoryTierManager.snapshotJson(ctx))
+            }
+            r.method == "POST" && seg == listOf("trim") -> {
+                val freedMb = mgr?.trimPool(force = true) ?: 0L
+                Response.json(JSONObject().put("freedMb", freedMb).put("memoryTier", mgr?.statusJson() ?: MemoryTierManager.snapshotJson(ctx)))
+            }
+            else -> Response.error(404, "no such memory-tier endpoint")
+        }
+    }
+
     private fun settings() = JSONObject().put("autostart", cfg.autostart).put("openOnBoot", cfg.openOnBoot)
         .put("mdnsHostname", cfg.mdnsHostname)
+        .put("smartMemoryTier", cfg.smartMemoryTier)
+        .put("offloadPoolBudgetMb", cfg.offloadPoolBudgetMb)
+        .put("idleHibernateMinutes", cfg.idleHibernateMinutes)
         .put("cameraEnabled", cfg.cameraEnabled).put("wolEnabled", cfg.wolEnabled)
         .put("dashboardPort", cfg.dashboardPort).put("sshPort", cfg.sshPort).put("webPort", cfg.webPort)
         .put("appsDns", cfg.appsDns)
@@ -803,6 +848,23 @@ class Dashboard(private val ctx: Context) {
                 cfg.mdnsHostname = nextHost
                 if (ServerService.running) ServerService.restart(ctx)
             }
+        }
+        if (body.has("smartMemoryTier") && body.opt("smartMemoryTier") is Boolean) {
+            cfg.smartMemoryTier = body.getBoolean("smartMemoryTier")
+        }
+        if (body.has("offloadPoolBudgetMb")) {
+            val mb = body.optLong("offloadPoolBudgetMb", -1L)
+            if (mb !in MemoryTierCore.MIN_OFFLOAD_POOL_MB..MemoryTierCore.MAX_OFFLOAD_POOL_MB) {
+                return Response.error(400, "Choose an internal offload pool size between 512 and 8192 MB")
+            }
+            cfg.offloadPoolBudgetMb = mb
+        }
+        if (body.has("idleHibernateMinutes")) {
+            val mins = body.optInt("idleHibernateMinutes", -1)
+            if (mins !in MemoryTierCore.MIN_IDLE_HIBERNATE_MINUTES..MemoryTierCore.MAX_IDLE_HIBERNATE_MINUTES) {
+                return Response.error(400, "Choose an idle hibernation timeout between 2 and 120 minutes")
+            }
+            cfg.idleHibernateMinutes = mins
         }
         if (body.has("appsDns")) {
             val dns = DnsConfig.parseCustom(body.optString("appsDns"))

@@ -147,18 +147,34 @@ object LegacyProfileCore {
         "sonarr", "seerr", "stalwart", "minecraft", "filex",
     )
 
+    /** 32-bit ARMv7 heavier modules unlocked when Smart Memory Tiering (LRU hibernation + 4 GB internal spill pool) is active. */
+    val EXCLUSIVE_HEAVY_32BIT_APPS: Set<String> = setOf(
+        "jellyfin", "homeassistant", "prowlarr", "radarr", "stalwart",
+    )
+
     fun isLowRam(totalRamMb: Long): Boolean = totalRamMb in 1..LOW_RAM_THRESHOLD_MB
 
     fun is32BitArm(abiDirName: String): Boolean = abiDirName == "arm" || abiDirName == "armeabi-v7a"
 
+    fun isExclusiveHeavy32Bit(appId: String): Boolean = appId in EXCLUSIVE_HEAVY_32BIT_APPS
+
     /**
      * Explains why [appId] cannot be installed on this phone, or null when allowed.
+     * When [smartTier] is true, 32-bit ARMv7 heavier apps are unlocked in Exclusive Hot Mode
+     * (idle apps hibernate cleanly onto internal flash), while 64-bit-only apps stay blocked.
      */
-    fun blockedReason(appId: String, appArches: List<String>, ociArch: String, lowRam: Boolean): String? {
+    fun blockedReason(
+        appId: String,
+        appArches: List<String>,
+        ociArch: String,
+        lowRam: Boolean,
+        smartTier: Boolean = false,
+    ): String? {
         if (appArches.isNotEmpty() && ociArch !in appArches) {
             return "Not available for this phone's CPU ($ociArch)"
         }
         if (lowRam && appId in HEAVY_APPS) {
+            if (smartTier && appId in EXCLUSIVE_HEAVY_32BIT_APPS) return null
             return "Disabled on 1 GB RAM legacy devices to prevent out-of-memory crashes"
         }
         return null

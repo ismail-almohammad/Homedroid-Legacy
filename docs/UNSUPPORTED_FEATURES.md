@@ -42,12 +42,9 @@ On devices with `<= 1536 MB` RAM or 32-bit ARM (`LegacyProfileCore`), heavy modu
   - `seerr` (Jellyseerr / Seerr — 64-bit OCI image)
   - `minecraft` (Minecraft Paper — 64-bit JVM + > 1 GB RAM)
   - `filex` (filex — 64-bit only)
-- **Blocked heavy catalog modules on <= 1536 MB RAM (HTTP `409 Conflict` / disabled in UI):**
-  - `jellyfin` (media server + transcoding; also requires omitted `libffmpeg.so`)
-  - `homeassistant` (Python/asyncio + heavy dependency footprint)
-  - `prowlarr` (.NET indexer manager, excessive memory on 1 GB RAM)
-  - `radarr` (.NET media manager, excessive memory on 1 GB RAM)
-  - `stalwart` (full mail server stack, excessive memory on 1 GB RAM)
+- **32-bit ARMv7 heavier modules — Exclusive Smart Memory Tiering Mode (`smartMemoryTier = true`, default ON):**
+  - `homeassistant`, `prowlarr`, `radarr`, `stalwart`, `jellyfin` (direct-play only — no `libffmpeg.so` hardware transcoding on Android 7 / MT6737M)
+  - When Smart Memory Tiering is enabled, these 32-bit ARMv7 apps are unlocked in **Exclusive Hot Mode**: idle catalog apps hibernate automatically onto internal `/data` (`0 MB` RAM behind WakeProxy) before launching a heavy app, while temporary buffers, SQLite temp tables, and caches spill into the `4 GB` internal `/data` flash pool (never on slow external SD cards). If `smartMemoryTier` is disabled in Settings, these modules revert to HTTP `409 Conflict` protection.
 - **Enabled core & lightweight services:**
   - Built-in **SSH / SFTP** server (`libsshd.so`, port `8022`)
   - Built-in **Caddy** HTTP/reverse-proxy server (`libcaddy.so`, port `8080`)

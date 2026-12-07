@@ -4847,8 +4847,18 @@ function paintVitals(el, d) {
       Math.min(100, Math.max(0, (temp - 20) * 2.5)), hot ? 'bad' : temp >= 40 ? 'warn' : 'ok'),
     stat('net', 'Network', `<span class="updown"><span>↓ ${rate(mt.rxBps)}</span></span>`, `↑ ${rate(mt.txBps)} upload · whole phone`, 0, '', spark([hist.rx, hist.tx], 10240, ['', 'b'])),
     stat('battery', 'Battery', `${s.battery}<small>%</small>`, s.charging ? 'Charging' : 'On battery', s.battery, level(s.battery, true)),
-    stat('memory', 'Memory in use', `${gb(s.ramTotalMb - s.ramFreeMb)}<small> / ${gb(s.ramTotalMb)} GB</small>`, `${gb(s.ramFreeMb)} GB free`, ram, level(ram)),
-    stat('disk', 'Storage in use', `${gb(s.storageTotalMb - s.storageFreeMb)}<small> / ${gb(s.storageTotalMb)} GB</small>`, `${gb(s.storageFreeMb)} GB free`, disk, level(disk)),
+    (() => {
+      const mtTier = s.memoryTier;
+      const tierSub = mtTier?.enabled
+        ? `${gb(s.ramFreeMb)} GB free${mtTier.zramTotalMb ? ` + ${mtTier.zramTotalMb} MB ZRAM` : ''} · ${gb(mtTier.offloadPoolBudgetMb)} GB internal flash pool${mtTier.hibernatedApps?.length ? ` · ${mtTier.hibernatedApps.length} hibernated` : ''}`
+        : `${gb(s.ramFreeMb)} GB free`;
+      return stat('memory', 'Memory in use', `${gb(s.ramTotalMb - s.ramFreeMb)}<small> / ${gb(s.ramTotalMb)} GB</small>`, tierSub, ram, level(ram));
+    })(),
+    (() => {
+      const sd = s.memoryTier?.externalSd;
+      const sdSub = sd?.present ? ` · SD ${gb(sd.freeMb)}/${gb(sd.totalMb)} GB (Data only)` : '';
+      return stat('disk', 'Storage in use', `${gb(s.storageTotalMb - s.storageFreeMb)}<small> / ${gb(s.storageTotalMb)} GB</small>`, `${gb(s.storageFreeMb)} GB free${sdSub}`, disk, level(disk));
+    })(),
   ];
   const stats = $('#ovStats', el);
   if (stats.children.length !== tiles.length || stats.querySelector('.skeleton')) stats.innerHTML = tiles.join('');
@@ -4857,10 +4867,11 @@ function paintVitals(el, d) {
 function paintReach(el, d) {
   const s = d.status, ts = d.modules.core.find(x => x.id === 'tailscale')?.tailscale?.status;
   const tsAddrs = ts?.state === 'Running' ? [ts.dnsName?.split('.')[0], ...(ts.ips || []).filter(ip => !ip.includes(':'))].filter(Boolean) : [];
+  const mdns = s.mdns ? `<span class="mono" title="mDNS fixed address">${esc(s.mdns)}</span>` : '';
   setHTML($('#ovReach', el), s.ips.length || tsAddrs.length
-    ? s.ips.map(ip => `<span class="mono">${esc(ip.includes(':') ? `[${ip}]` : ip)}</span>`).join('')
+    ? mdns + s.ips.map(ip => `<span class="mono">${esc(ip.includes(':') ? `[${ip}]` : ip)}</span>`).join('')
       + tsAddrs.map(a => `<span class="mono" title="Tailscale">${esc(a)}</span>`).join('')
-      + `<span class="hint" style="margin-left:4px">Dashboard on port 8800, SSH and SFTP on ${sshPort()}${tsAddrs.length ? ' · Tailscale names work from your tailnet' : ''}</span>`
+      + `<span class="hint" style="margin-left:4px">Dashboard on port 8800, SSH and SFTP on ${sshPort()}${s.mdns ? ` · permanent address http://${esc(s.mdns)}:8800` : ''}${tsAddrs.length ? ' · Tailscale names work from your tailnet' : ''}</span>`
     : '<span class="muted">No network connection</span>');
 }
 function paintServices(el, d) {

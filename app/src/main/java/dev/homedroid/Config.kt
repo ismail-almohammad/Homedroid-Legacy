@@ -99,6 +99,29 @@ class Config(ctx: Context) {
         get() = MdnsCore.normalizeHostname(prefs.getString("mdns_hostname", MdnsCore.DEFAULT_HOSTNAME).orEmpty())
         set(v) = prefs.edit().putString("mdns_hostname", MdnsCore.normalizeHostname(v)).apply()
 
+    /** Smart 3-Tier Memory Engine (LRU hibernation + WakeProxy + internal /data flash spill pool). */
+    var smartMemoryTier: Boolean
+        get() = prefs.getBoolean("smart_memory_tier", true)
+        set(v) = prefs.edit().putBoolean("smart_memory_tier", v).apply()
+
+    /** Budget in MiB for the internal `/data` Smart Offload & Spill Pool (default 4096 MB = 4 GB, never SD). */
+    var offloadPoolBudgetMb: Long
+        get() = prefs.getLong("offload_pool_budget_mb", MemoryTierCore.DEFAULT_OFFLOAD_POOL_MB)
+            .coerceIn(MemoryTierCore.MIN_OFFLOAD_POOL_MB, MemoryTierCore.MAX_OFFLOAD_POOL_MB)
+        set(v) = prefs.edit().putLong(
+            "offload_pool_budget_mb",
+            v.coerceIn(MemoryTierCore.MIN_OFFLOAD_POOL_MB, MemoryTierCore.MAX_OFFLOAD_POOL_MB),
+        ).apply()
+
+    /** Idle minutes before a cold catalog app hibernates cleanly to 0 MB RAM behind WakeProxy. */
+    var idleHibernateMinutes: Int
+        get() = prefs.getInt("idle_hibernate_minutes", MemoryTierCore.DEFAULT_IDLE_HIBERNATE_MINUTES)
+            .coerceIn(MemoryTierCore.MIN_IDLE_HIBERNATE_MINUTES, MemoryTierCore.MAX_IDLE_HIBERNATE_MINUTES)
+        set(v) = prefs.edit().putInt(
+            "idle_hibernate_minutes",
+            v.coerceIn(MemoryTierCore.MIN_IDLE_HIBERNATE_MINUTES, MemoryTierCore.MAX_IDLE_HIBERNATE_MINUTES),
+        ).apply()
+
     var sshEnabled: Boolean
         get() = prefs.getBoolean("ssh", true)
         set(v) = prefs.edit().putBoolean("ssh", v).apply()

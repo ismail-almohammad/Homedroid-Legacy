@@ -191,6 +191,7 @@ class AppsActivity : MobileActivity() {
             app.arches,
             runCatching { Oci.archFor(Paths(this).libDir) }.getOrDefault("arm"),
             Compat.isLowRamDevice(this),
+            smartTier = Config(this).smartMemoryTier,
         )
         val actions = design.row()
         val install = design.button(if (blocked != null) "Unavailable" else "Install", ButtonKind.Filled, compact = true) {

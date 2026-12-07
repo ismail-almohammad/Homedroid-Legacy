@@ -4,24 +4,27 @@
 **Target Device:** Motorola Moto C (`XT1754`, codename `namath` / `namath_54`, Serial `ZW3228HJW9`)  
 **Hardware:** MediaTek MT6737M (quad-core ARMv7 Cortex-A53 in 32-bit `armeabi-v7a` mode), 1 GB RAM (`929,392 kB` / `907 MB` usable), 11 GB `/data` internal storage, Linux kernel `3.18.35+ #1 SMP PREEMPT armv7l`  
 **OS / Security State:** Stock Android 7.0 (API 24, `release-keys`, `ro.secure=1`, `ro.boot.flash.locked=1`, `verifiedbootstate=green`, **unrooted**)  
-**Tested Build:** `Homedroid Legacy v1.0.0-legacy.1` (`versionCode = 10001`, `minSdk = 24`, `targetSdk = 36`, strictly `armeabi-v7a`)
+**Tested Builds:**
+- `Homedroid Legacy v1.0.0-legacy.1` (`versionCode = 10001`, `minSdk = 24`, `targetSdk = 36`, strictly `armeabi-v7a`)
+- `Homedroid Legacy v1.0.0-legacy.2` (`versionCode = 10002`, adds Smart 3-Tier Memory & Storage Engine)
 
 ---
 
-## 1. Release APK & Cryptographic Verification
+## 1. Release APK & Cryptographic Verification (`v1.0.0-legacy.2` Latest)
 
 | Property | Value |
 |---|---|
-| **APK Filename** | `homedroid-legacy-1.0.0-legacy.1-armeabi-v7a.apk` |
-| **Size** | `43,801,377` bytes (`41.77 MiB`) |
-| **APK SHA-256** | `5003450f62545878b80b72fa20784806e9fdc1bab0fb7301479b658dd30ba7a8` |
+| **APK Filename** | `homedroid-legacy-1.0.0-legacy.2-armeabi-v7a.apk` |
+| **Size** | `43,810,201` bytes (`41.78 MiB`) |
+| **APK SHA-256** | `84ebdb431c3a3ceabe82d85d0963a994af36c2a5dfb6a30c53e072b18628c02e` |
+| **Previous Release (`v1.0.0-legacy.1`) SHA-256** | `5003450f62545878b80b72fa20784806e9fdc1bab0fb7301479b658dd30ba7a8` (`43,801,377` bytes) |
 | **Signing Certificate DN** | `CN=Homedroid Legacy, OU=Android7 Port, O=Homedroid-Legacy, L=OpenSource, C=DE` |
 | **Signing Cert SHA-256** | `09750459fa12bc015262cf13cbc76d04f12f67b53e91b7da6a9eddd4420d8703` |
 | **apksigner Verification** | PASS |
 | **Bundled Native Binaries** | `lib/armeabi-v7a/{libsshd.so, libcaddy.so, libcloudflared.so, libtailscaled.so, libproot.so, libproot-loader.so}` |
 | **ARM64 / x86_64 Binaries** | None (`0` non-`armeabi-v7a` entries verified) |
 | **ELF32 / API 24 / RELR Audit** | All 6 `.so` binaries verified `ELF32 ARM`, zero `DT_ANDROID_RELR` / `0x6fffe00*`, zero `LIBC_O+` symbols |
-| **Unit Tests & Lint** | `CompatCoreTest`, `AlpineTrustCoreTest`, `MdnsCoreTest` (16/16 PASS); `lintVitalRelease` PASS (0 errors) |
+| **Unit Tests & Lint** | `CompatCoreTest`, `AlpineTrustCoreTest`, `MdnsCoreTest`, `MemoryTierCoreTest` (22/22 PASS); `lintVitalRelease` PASS (0 errors) |
 
 ---
 
@@ -80,3 +83,21 @@ Applied via [`tools/optimize-motoc.ps1`](../tools/optimize-motoc.ps1) (non-root 
 | **`libproot.so` + Alpine `mosquitto` RSS** | — | **`1.6 MB` (`libproot.so`) + `3.0 MB` (`mosquitto`)** |
 | **Idle CPU / Battery Temp (8 min post-reboot)** | — | **`0.1–0.3%` CPU / `26–27 °C`** |
 | **Boot Behavior** | Manual launch | **`autostart=true`, `openOnBoot=true`, `mdnsHostname="smarthome"`** — boots directly into Homedroid Legacy |
+
+---
+
+## 5. Smart 3-Tier Memory & Storage Engine Verification (`v1.0.0-legacy.2`)
+
+Verified directly on the real Motorola Moto C (`adb install -r`, `594 ms` launch, `0` crashes in `logcat -b crash`):
+
+- **Phone UI (`MainActivity`):** Confirmed live display:
+  `Memory: 0.5 GB free of 1 GB + 453 MB ZRAM · 4.0 GB Smart Pool`
+- **Live `/api/status` & `/api/memory-tier` telemetry:**
+  - **Tier 0 (Hot RAM):** `907 MB` physical LPDDR3 (`549 MB` free) + `453 MB` Kernel ZRAM (`/dev/block/zram0`, `0 MB` used) = **`1,360 MB` effective fast RAM**
+  - **Tier 1 (Smart Internal `/data` Flash Pool):** `4,096 MB` (`4.0 GB`) budget strictly at `/data/user/0/dev.homedroid/files/memory-tier` (`offloadStorageKind: "internal_emmc"`), hard-blocking any external SD path
+  - **Tier 2 (External microSD Card):** Detected `/storage/85CA-15EE` (`1,913 MB` free / `1,913 MB` total) with `excludedFromRamOffload: true` and `role: "bulk_data_only"` (ready to automatically surface larger future SD cards for media/libraries/backups)
+- **Smart Tier Module Gating:**
+  - 64-bit-only apps (`immich`, `sonarr`, `seerr`, `minecraft`, `filex`): cleanly blocked with `HTTP 409 Conflict` (`Not available for this phone's CPU (arm)`).
+  - 32-bit ARMv7 heavier apps (`homeassistant`, `jellyfin` direct-play, `prowlarr`, `radarr`, `stalwart`): unlocked in Smart Memory Tiering Exclusive Mode (`idle apps hibernate automatically; 4 GB internal flash spill pool`).
+- **Note on Wi-Fi stability fix:** During extended testing, disabling `com.android.location.fused` correlated with empty Android 7 Wi-Fi scan results after a router disconnect; `com.android.location.fused` was re-enabled on the Moto C and permanently removed from `tools/optimize-motoc.ps1`.
+

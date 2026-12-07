@@ -154,7 +154,6 @@ $Tier2DisablePackages = @(
     'com.android.providers.blockednumber',
     'com.android.providers.userdictionary',
     'com.android.providers.applications',
-    'com.android.location.fused',
     'com.android.mtp'
 )
 
