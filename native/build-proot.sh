@@ -108,7 +108,8 @@ ANS
     # Passed via the environment: the makefile appends its own flags with +=.
     export PROOT_UNBUNDLE_LOADER=/nonexistent # loaders come from PROOT_LOADER at runtime
     export CPPFLAGS="-I$prefix/include -DARG_MAX=131072 -DVERSION=\\\"$PROOT_VERSION\\\""
-    export LDFLAGS="-L$prefix/lib"
+    # Android 7.0 (API 24) linker does not support DT_ANDROID_RELR (0x6fffe000).
+    export LDFLAGS="-L$prefix/lib -Wl,--pack-dyn-relocs=none"
     make -j"$(nproc)" CC="$cc" STRIP="$tc/llvm-strip" OBJCOPY="$tc/llvm-objcopy" OBJDUMP="$tc/llvm-objdump" \
       proot >/dev/null
     mkdir -p "$out/$abi"

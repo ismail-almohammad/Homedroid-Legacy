@@ -1,5 +1,7 @@
 package dev.homedroid
 
+import android.os.Build
+import android.system.Os
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -168,13 +170,23 @@ object AppArchive {
     }
 
     private fun mode(p: Path): Int = try {
-        Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS).sumOf { 1 shl (8 - it.ordinal) }
+        if (Build.VERSION.SDK_INT >= 26) {
+            Files.getPosixFilePermissions(p, LinkOption.NOFOLLOW_LINKS).sumOf { 1 shl (8 - it.ordinal) }
+        } else if (Build.VERSION.SDK_INT >= 21) {
+            Os.lstat(p.toString()).st_mode and 0x1ff
+        } else {
+            -1
+        }
     } catch (_: Exception) { -1 }
 
     private fun setMode(f: File, mode: Int) {
         if (mode < 0) return
         try {
-            Files.setPosixFilePermissions(f.toPath(), PosixFilePermission.values().filter { mode and (1 shl (8 - it.ordinal)) != 0 }.toSet())
+            if (Build.VERSION.SDK_INT >= 26) {
+                Files.setPosixFilePermissions(f.toPath(), PosixFilePermission.values().filter { mode and (1 shl (8 - it.ordinal)) != 0 }.toSet())
+            } else if (Build.VERSION.SDK_INT >= 21) {
+                Os.chmod(f.path, mode and 0x1ff)
+            }
         } catch (_: Exception) {}
     }
 }

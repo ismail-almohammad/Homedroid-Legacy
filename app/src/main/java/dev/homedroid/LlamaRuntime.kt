@@ -123,7 +123,7 @@ class LlamaRuntime(context: Context) {
         val out = StringBuilder()
         val reader = Thread { p.inputStream.bufferedReader().forEachLine { synchronized(out) { if (out.length < 200_000) out.append(it).append('\n') } } }
             .apply { isDaemon = true; start() }
-        if (!p.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); throw IOException("$program took too long") }
+        if (!ProcessCompat.waitFor(p, timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) { ProcessCompat.destroyForcibly(p); throw IOException("$program took too long") }
         reader.join(2000)
         return p.exitValue() to synchronized(out) { out.toString() }
     }
@@ -227,7 +227,7 @@ class LlamaRuntime(context: Context) {
     }
 
     companion object {
-        private const val REPO = "sudiptacmd/homedroid"
+        private const val REPO = "ismail-almohammad/Homedroid-Legacy"
 
         /**
          * argv that runs [program] from [dir] through the system linker, with the runtime's

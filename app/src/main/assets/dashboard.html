@@ -2249,7 +2249,8 @@ async function refresh() {
     if (my === seq) noteNodeError(null);
   } catch (e) { if (my === seq) noteNodeError(e); /* polling stays quiet otherwise; actions report their own errors */ }
   if (my !== seq || document.hidden) return; // a newer refresh owns the schedule
-  const ms = (busyJob || (tab === 'modules' && modules?.updateChecking)) && tab !== 'files' ? 1500 : POLL[tab];
+  const basePoll = ovData?.status?.ramTotalMb > 0 && ovData.status.ramTotalMb <= 1536 ? POLL[tab] * 2 : POLL[tab];
+  const ms = (busyJob || (tab === 'modules' && modules?.updateChecking)) && tab !== 'files' ? 1500 : basePoll;
   if (ms) pollTimer = setTimeout(refresh, ms);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(pollTimer); else refresh(); });
@@ -3680,7 +3681,10 @@ async function loadCluster() {
   drawNodes();
   return cluster;
 }
-setInterval(() => { if (authed && !document.hidden && tab !== 'cluster') loadCluster(); }, 30000);
+setInterval(() => {
+  const lowRamUnpaired = ovData?.status?.ramTotalMb > 0 && ovData.status.ramTotalMb <= 1536 && !(cluster?.members?.length);
+  if (authed && !document.hidden && tab !== 'cluster' && !lowRamUnpaired) loadCluster();
+}, 30000);
 function drawNodes() {
   const ms = cluster?.members || [];
   $$('[data-nodesel]').forEach(sel => {

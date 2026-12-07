@@ -49,6 +49,7 @@ object Services {
     }
 
     fun enabled(ctx: Context, p: Paths, c: Config): List<Spec> = buildList {
+        val lowRam = Compat.isLowRamDevice(ctx)
         // sshd also serves the dashboard's terminal, so it runs even with SSH off: then it only
         // listens on loopback, on a port picked by the system.
         add(
@@ -62,14 +63,14 @@ object Services {
                     "-session-log", p.sessionLog.path,
                     "-terminal-listen", "127.0.0.1:${Terminal.port(c.sshPort)}",
                 ),
-                mapOf("HOMEDROID_TERMINAL_TOKEN" to Terminal.token),
+                mapOf("HOMEDROID_TERMINAL_TOKEN" to Terminal.token) + LegacyProfileCore.goMemoryEnv("sshd", lowRam),
             )
         )
         if (c.webEnabled) add(
             Spec(
                 "caddy",
                 listOf(p.exe("caddy"), "run", "--config", p.caddyfile.path, "--adapter", "caddyfile"),
-                CaddyConfigCore.ENV,
+                CaddyConfigCore.ENV + LegacyProfileCore.goMemoryEnv("caddy", lowRam),
             )
         )
         if (c.tunnelToken.isNotEmpty() && !c.isDisabled("tunnel")) add(
@@ -77,10 +78,13 @@ object Services {
             Spec(
                 "cloudflared",
                 listOf(p.exe("cloudflared"), "tunnel", "--no-autoupdate", "run"),
-                mapOf("TUNNEL_TOKEN" to c.tunnelToken),
+                mapOf("TUNNEL_TOKEN" to c.tunnelToken) + LegacyProfileCore.goMemoryEnv("cloudflared", lowRam),
             )
         )
-        if (c.tailscaleEnabled) add(Tailscale(p, c).spec())
+        if (c.tailscaleEnabled) {
+            val ts = Tailscale(p, c).spec()
+            add(Spec(ts.name, ts.command, ts.env + LegacyProfileCore.goMemoryEnv("tailscaled", lowRam), ts.workdir))
+        }
         // llama.cpp is built for Android itself (LlamaRuntime), so it needs no Alpine.
         Ai.spec(ctx)?.let(::add)
         val alpine = Alpine(ctx, p)

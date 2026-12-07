@@ -45,7 +45,7 @@ class MotionRecorder(
                 setInteger(MediaFormat.KEY_BIT_RATE, (width.toLong() * height * options.fps / 5).coerceIn(150_000, 8_000_000).toInt())
                 setInteger(MediaFormat.KEY_FRAME_RATE, options.fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.fps.toFloat())
+                if (android.os.Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, options.fps.toFloat())
             }
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = codec.createInputSurface()

@@ -146,10 +146,9 @@ class MainActivity : MobileActivity() {
         val top = design.row()
         status = design.pill(getString(R.string.home_offline), Tone.Neutral)
         top.addView(status.view, design.lp(-2, -2))
-        val name = runCatching { android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
-            ?.takeIf { it.isNotBlank() } ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+        val name = Compat.deviceName(this)
         phone = design.text(name, TypeStyle.BodySmall, p.onSurfaceVariant).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; tooltipText = name
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; Compat.setTooltip(this, name)
             gravity = android.view.Gravity.END
         }
         top.addView(phone, design.lp(0, -2, 1f, start = Space.SM))
@@ -367,7 +366,7 @@ class MainActivity : MobileActivity() {
             setOnClickListener { exitStandby() }
         }
         val box = design.column().apply { tag = "box"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
-        box.addView(design.text("", TypeStyle.DisplaySmall, Palette.c("#6E6E6E")).apply { tag = "time"; typeface = Typeface.create(Typeface.SANS_SERIF, 300, false) })
+        box.addView(design.text("", TypeStyle.DisplaySmall, Palette.c("#6E6E6E")).apply { tag = "time"; typeface = Compat.typeface(Typeface.SANS_SERIF, 300, false) })
         box.addView(design.text("", TypeStyle.BodyMedium, Palette.c("#555555")).apply { tag = "status" })
         overlay.addView(box, FrameLayout.LayoutParams(-2, -2))
         // What's underneath is invisible, so screen readers and keyboards mustn't reach it either.

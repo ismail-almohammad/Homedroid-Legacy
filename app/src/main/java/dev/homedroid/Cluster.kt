@@ -1,7 +1,6 @@
 package dev.homedroid
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -44,25 +43,39 @@ class Cluster(context: Context, private val route: (Request, Peer) -> Response) 
         if (stateFile.exists()) stateFile.readText() else "{}", identity.fingerprint,
         persist = { s -> writeDurably(stateFile, s.toByteArray()) },
     )
-    private val http = Http(ClusterState.PORT, ClusterTls.server(identity), 24, handler = ::handle)
-    private val pool = Executors.newFixedThreadPool(8) { r -> Thread(r, "cluster").apply { isDaemon = true } }
+    private val lowRam = Compat.isLowRamDevice(ctx)
+    private val http = Http(ClusterState.PORT, ClusterTls.server(identity), if (lowRam) 4 else 24, handler = ::handle)
+    private val pool = Executors.newFixedThreadPool(if (lowRam) 2 else 8) { r -> Thread(r, "cluster").apply { isDaemon = true } }
     val discovery = Discovery(ctx, this)
+    @Volatile private var started = false
 
     /** Pairing this phone started with another one, shown in the dashboard until dismissed. */
     @Volatile private var outgoing: JSONObject? = null
 
     val name: String get() = state.name.ifEmpty { Build.MODEL }
 
+    @Synchronized
     fun start() {
+        if (started) return
         http.start()
+        started = true
         instance = this
         discovery.advertise()
     }
 
+    /** Starts the cluster server lazily on low-RAM devices only when peers exist or user pairs. */
+    fun ensureStarted() {
+        if (!started) runCatching { start() }
+    }
+
+    @Synchronized
     fun stop() {
         if (instance === this) instance = null
-        discovery.stop()
-        http.stop()
+        if (started) {
+            discovery.stop()
+            http.stop()
+            started = false
+        }
         pool.shutdownNow()
     }
 
@@ -350,25 +363,23 @@ class Cluster(context: Context, private val route: (Request, Peer) -> Response) 
 
     private fun notifyRequest(peer: Peer, code: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Cluster pairing", NotificationManager.IMPORTANCE_HIGH))
         fun action(what: String) = PendingIntent.getBroadcast(
             ctx, (peer.id + what).hashCode(),
             Intent(ctx, ClusterReceiver::class.java).setAction(what).putExtra("id", peer.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = Notification.Builder(ctx, CHANNEL)
+        val builder = Compat.notificationBuilder(ctx, CHANNEL, "Cluster pairing", Compat.IMPORTANCE_HIGH)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Add ${peer.name} to your cluster?")
             .setStyle(Notification.BigTextStyle().bigText(
                 "${peer.name} (${peer.address}) wants to join. Approve only if the other dashboard shows code $code. " +
                     "A cluster member can fully control this phone."))
             .setContentText("Code $code · approve only if it matches")
-            .setTimeoutAfter(ClusterState.PAIR_TIMEOUT)
             .setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Approve", action(ClusterReceiver.APPROVE)).build())
             .addAction(Notification.Action.Builder(null, "Reject", action(ClusterReceiver.REJECT)).build())
-            .build()
-        nm.notify(notificationId(peer.id), n)
+        Compat.setTimeoutAfter(builder, ClusterState.PAIR_TIMEOUT)
+        nm.notify(notificationId(peer.id), builder.build())
     }
 
     private fun cancelNotification(id: String) = ctx.getSystemService(NotificationManager::class.java).cancel(notificationId(id))

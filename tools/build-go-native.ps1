@@ -1,10 +1,24 @@
-# Windows cross-build for the Go daemons. proot/FFmpeg still use native/build-all.sh on Linux.
-param([string[]]$Abis = @('armeabi-v7a'))
+# Windows cross-build for the Go daemons (Homedroid Legacy, API 24, armeabi-v7a default).
+param(
+    [string[]]$Abis = @('armeabi-v7a'),
+    [int]$Api = 24
+)
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/dev.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$env:GOPATH = "$projectRoot/.tools/go-cache"
-$env:GOCACHE = "$projectRoot/.tools/go-build-cache"
+if (-not $env:ANDROID_NDK_HOME -and (Test-Path (Join-Path $projectRoot '.tools/java'))) {
+    . "$PSScriptRoot/dev.ps1"
+}
+if (-not $env:ANDROID_NDK_HOME) {
+    if ($env:ANDROID_HOME -and (Test-Path (Join-Path $env:ANDROID_HOME 'ndk'))) {
+        $ndkDir = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'ndk') -Directory | Sort-Object Name | Select-Object -Last 1
+        if ($ndkDir) { $env:ANDROID_NDK_HOME = $ndkDir.FullName }
+    }
+}
+if (-not $env:ANDROID_NDK_HOME -or -not (Test-Path $env:ANDROID_NDK_HOME)) {
+    throw "Android NDK not found; set ANDROID_NDK_HOME"
+}
+if (-not $env:GOPATH) { $env:GOPATH = "$projectRoot/.tools/go-cache" }
+if (-not $env:GOCACHE) { $env:GOCACHE = "$projectRoot/.tools/go-build-cache" }
 $work = "$projectRoot/native/.work"
 # Applies a patch unless it already is. The reverse check reports on stderr when it isn't,
 # which Windows PowerShell would otherwise turn into a terminating error.
@@ -55,15 +69,19 @@ foreach ($src in $sources) {
         }
         foreach ($abi in $Abis) {
             $triple = switch ($abi) {
-                'arm64-v8a' { $env:GOARCH='arm64'; 'aarch64-linux-android24' }
-                'armeabi-v7a' { $env:GOARCH='arm'; $env:GOARM='7'; 'armv7a-linux-androideabi24' }
-                'x86_64' { $env:GOARCH='amd64'; 'x86_64-linux-android24' }
+                'arm64-v8a' { $env:GOARCH='arm64'; $env:GOARM=''; "aarch64-linux-android$Api" }
+                'armeabi-v7a' { $env:GOARCH='arm'; $env:GOARM='7'; "armv7a-linux-androideabi$Api" }
+                'x86_64' { $env:GOARCH='amd64'; $env:GOARM=''; "x86_64-linux-android$Api" }
                 default { throw "Unsupported ABI: $abi" }
             }
             $env:GOOS='android'; $env:CGO_ENABLED='1'
             $env:CC = "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe --target=$triple"
-            Write-Host "Building $($src.Name) ($abi)"
-            go build -mod=mod -trimpath -buildvcs=false "-tags=$($src.Tags)" "-ldflags=-s -w $($src.Flags)" -o "$projectRoot/app/src/main/jniLibs/$abi/lib$($src.Name).so" $src.Package
+            # Android 7.0 (API 24) linker ignores DT_ANDROID_RELR (0x6fffe000) and crashes immediately.
+            $env:CGO_LDFLAGS = '-Wl,--pack-dyn-relocs=none'
+            $outDir = "$projectRoot/app/src/main/jniLibs/$abi"
+            New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+            Write-Host "Building $($src.Name) ($abi, API $Api)"
+            go build -mod=mod -trimpath -buildvcs=false "-tags=$($src.Tags)" "-ldflags=-s -w -extldflags=-Wl,--pack-dyn-relocs=none $($src.Flags)" -o "$outDir/lib$($src.Name).so" $src.Package
             if ($LASTEXITCODE -ne 0) { throw "Native build failed: $($src.Name) ($abi)" }
         }
     } finally { Pop-Location }

@@ -124,7 +124,13 @@ class Http(
     private val bindAddress: java.net.InetAddress? = null,
     private val handler: (Request) -> Response,
 ) {
-    private val pool = ThreadPoolExecutor(threads, threads, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(32))
+    private val pool = ThreadPoolExecutor(
+        minOf(2, threads),
+        threads,
+        60L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(32),
+    ).apply { allowCoreThreadTimeOut(true) }
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     private val leases = Executors.newSingleThreadScheduledExecutor()
     private var socket: ServerSocket? = null

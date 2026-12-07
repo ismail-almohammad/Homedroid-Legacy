@@ -77,8 +77,8 @@ class DockActivity : Activity(), DockScreen.Host {
     private fun enter(intent: Intent) {
         DockLauncher.cancelNotification(this)
         val charger = intent.getBooleanExtra(EXTRA_CHARGER, false)
-        setShowWhenLocked(charger)
-        setTurnScreenOn(charger)
+        Compat.setShowWhenLocked(this, charger)
+        Compat.setTurnScreenOn(this, charger)
         if (charger && unplugged == null) {
             unplugged = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) = finish()
@@ -152,11 +152,7 @@ class DockActivity : Activity(), DockScreen.Host {
     }
 
     override fun requestUnlock(then: () -> Unit) {
-        val km = getSystemService(KeyguardManager::class.java)
-        if (km?.isKeyguardLocked != true) return then()
-        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() = then()
-        })
+        Compat.requestDismissKeyguard(this, then)
     }
 
     override fun requestNotificationPermission() {

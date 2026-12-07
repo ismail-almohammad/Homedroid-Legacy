@@ -15,7 +15,7 @@ import java.io.FileWriter
  * group. Signalling only the direct child isn't enough: proot ignores SIGTERM, and killing it
  * orphans the program it was tracing.
  */
-class Supervisor(private val paths: Paths, specs: List<Spec>) {
+class Supervisor(private val paths: Paths, specs: List<Spec>, private val lowRam: Boolean = false) {
     enum class State { STARTING, RUNNING, BACKOFF, STOPPED }
 
     val daemons = specs.map { Daemon(it) }
@@ -31,7 +31,7 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
     inner class Daemon(val spec: Spec) {
         @Volatile var state = State.STARTING; private set
         @Volatile var restarts = 0; private set
-        val log = LogRing(200)
+        val log = LogRing(LegacyProfileCore.logRingCapacity(lowRam))
 
         @Volatile private var process: Process? = null
         @Volatile private var pgid = 0
@@ -59,7 +59,7 @@ class Supervisor(private val paths: Paths, specs: List<Spec>) {
         fun awaitStop(ms: Long) {
             thread?.join(ms)
             killGroup(SIGKILL)
-            process?.takeIf { it.isAlive }?.destroyForcibly()
+            process?.takeIf(ProcessCompat::isAlive)?.let(ProcessCompat::destroyForcibly)
         }
 
         /** Signals the daemon's process group; false if there's no group to signal. */

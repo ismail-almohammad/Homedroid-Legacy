@@ -197,7 +197,7 @@ enum class TypeStyle(val size: Float, val weight: Int, val line: Float, val trac
     LabelSmall(11f, 500, 16f, 0.045f);
 
     /** Variable-weight system sans (Roboto Flex / Google Sans where the phone has it). */
-    val typeface: Typeface by lazy { Typeface.create(Typeface.SANS_SERIF, weight, false) }
+    val typeface: Typeface by lazy { Compat.typeface(Typeface.SANS_SERIF, weight, false) }
 }
 
 /** Corner radii in dp. */

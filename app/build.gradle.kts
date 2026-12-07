@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
@@ -39,11 +40,11 @@ android {
     defaultConfig {
         // Hardware checks can run beside the release install without replacing its data.
         applicationId = if (providers.gradleProperty("cameraTest").orNull == "true") "dev.homedroid.cameratest" else "dev.homedroid"
-        minSdk = 28
+        minSdk = 24
         targetSdk = 36
-        // Reserve ten Android version codes per release (1.0.0 = 10000, 0.9.9 = 9090).
-        versionCode = 10000
-        versionName = "1.0.0"
+        // Reserve ten Android version codes per release (1.0.0 = 10000, legacy port = 10001).
+        versionCode = 10001
+        versionName = "1.0.0-legacy.1"
         testInstrumentationRunner = "dev.homedroid.CameraHardwareTest"
     }
 
@@ -67,13 +68,13 @@ android {
         }
     }
 
-    // One APK per ABI keeps downloads small; the universal APK is for convenience.
+    // Homedroid Legacy: exclusively 32-bit ARMv7 (armeabi-v7a); no ARM64 binaries bundled.
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true
+            include("armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
@@ -87,6 +88,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }

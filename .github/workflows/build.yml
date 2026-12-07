@@ -12,8 +12,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  NDK_VERSION: 30.0.16248370
-  ABIS: arm64-v8a armeabi-v7a
+  NDK_VERSION: 27.2.12479018
+  ANDROID_API: 24
+  ABIS: armeabi-v7a
+  SKIP_FFMPEG: 1
 
 jobs:
   # Tests and lint need no native binaries, so they run beside the APK build.

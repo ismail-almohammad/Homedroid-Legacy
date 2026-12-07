@@ -1,7 +1,5 @@
 package dev.homedroid
 
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -27,7 +25,7 @@ import java.net.URL
  * Android 12 and later once Homedroid itself installed the version being replaced.
  */
 object Updater {
-    private const val REPO = "sudiptacmd/homedroid"
+    private const val REPO = "ismail-almohammad/Homedroid-Legacy"
     private const val CHANNEL = "updates"
     private const val NOTIFICATION_ID = 2
     private const val CHECK_EVERY_MS = 6 * 3600_000L
@@ -50,7 +48,7 @@ object Updater {
         val l = latest
         return JSONObject()
             .put("version", current.versionName)
-            .put("versionCode", current.longVersionCode)
+            .put("versionCode", Compat.longVersionCode(current))
             .put("latest", l ?: JSONObject.NULL)
             .put("available", l != null && newer(l.getString("version"), current.versionName ?: ""))
             .put("checkError", checkError ?: JSONObject.NULL)
@@ -60,7 +58,7 @@ object Updater {
             .put("done", done)
             .put("total", total)
             // Without "Install unknown apps", Android shows a settings shortcut in the prompt instead.
-            .put("allowed", ctx.packageManager.canRequestPackageInstalls())
+            .put("allowed", Compat.canRequestPackageInstalls(ctx))
             .put("silent", Build.VERSION.SDK_INT >= 31 &&
                 ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName == ctx.packageName)
     }
@@ -151,18 +149,16 @@ object Updater {
 
     private fun install(ctx: Context, apk: File) {
         val pm = ctx.packageManager
-        @Suppress("DEPRECATION")
         // Android 10 leaves signingInfo empty for archives unless GET_SIGNATURES is asked for too.
-        val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
+        val info = pm.getPackageArchiveInfo(apk.path, Compat.packageSigningFlags(forArchive = true))
             ?: throw IOException("That file isn't an Android app")
         if (info.packageName != ctx.packageName) throw IOException("That APK is ${info.packageName}, not Homedroid")
         val mine = installed(ctx)
-        if (info.longVersionCode < mine.longVersionCode) {
+        if (Compat.longVersionCode(info) < Compat.longVersionCode(mine)) {
             throw IOException("That APK is an older version (${info.versionName}); Android won't downgrade")
         }
-        @Suppress("DEPRECATION")
-        val theirs = (info.signingInfo?.apkContentsSigners ?: info.signatures).orEmpty().map { it.toCharsString() }.toSet()
-        val ours = mine.signingInfo?.apkContentsSigners.orEmpty().map { it.toCharsString() }.toSet()
+        val theirs = Compat.signingCertStrings(info)
+        val ours = Compat.signingCertStrings(mine)
         if (theirs != ours) throw IOException("That APK is signed with a different key (a debug build?), so it can't update this install")
 
         val installer = pm.packageInstaller
@@ -181,7 +177,7 @@ object Updater {
             Config(ctx).resumeAfterUpdate = ServerService.running
             val done = PendingIntent.getBroadcast(
                 ctx, id, Intent(ctx, UpdateReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                PendingIntent.FLAG_UPDATE_CURRENT or Compat.mutableFlag(),
             )
             session.commit(done.intentSender)
         }
@@ -189,7 +185,7 @@ object Updater {
     }
 
     private fun installed(ctx: Context): PackageInfo =
-        ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        ctx.packageManager.getPackageInfo(ctx.packageName, Compat.packageSigningFlags())
 
     private fun open(url: String, ctx: Context): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -254,11 +250,10 @@ object Updater {
             } catch (_: Exception) {
             }
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_HIGH))
             val tap = PendingIntent.getActivity(ctx, 0, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             nm.notify(
                 NOTIFICATION_ID,
-                Notification.Builder(ctx, CHANNEL)
+                Compat.notificationBuilder(ctx, CHANNEL, "Updates", Compat.IMPORTANCE_HIGH)
                     .setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle("Homedroid update ready")
                     .setContentText("Tap to install it")

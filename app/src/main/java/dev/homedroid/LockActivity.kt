@@ -39,7 +39,7 @@ class LockActivity : Activity() {
         page.gravity = Gravity.CENTER_HORIZONTAL
         page.setPadding(design.dp(Space.XXL), design.dp(72), design.dp(Space.XXL), design.dp(Space.XXL))
         page.addView(design.iconBadge(Icon.Lock, design.p.primaryContainer, design.p.onPrimaryContainer, 72, Shape.XL))
-        page.addView(design.text(getString(R.string.lock_title), TypeStyle.HeadlineSmall).apply { gravity = Gravity.CENTER; isAccessibilityHeading = true },
+        page.addView(design.text(getString(R.string.lock_title), TypeStyle.HeadlineSmall).apply { gravity = Gravity.CENTER; Compat.setHeading(this) },
             design.lp(-2, -2, top = Space.XXL))
         page.addView(design.text(getString(R.string.lock_subtitle), TypeStyle.BodyMedium, design.p.onSurfaceVariant).apply { gravity = Gravity.CENTER },
             design.lp(-2, -2, top = Space.SM))
@@ -109,7 +109,7 @@ class LockActivity : Activity() {
     }
 
     private fun biometric() {
-        if (cancel != null) return
+        if (Build.VERSION.SDK_INT < 28 || cancel != null) return
         val signal = CancellationSignal().also { cancel = it }
         val executor = mainExecutor
         BiometricPrompt.Builder(this)

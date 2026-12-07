@@ -9,9 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 /** PIN hashing and wrong-PIN backoff for [AppLock], kept free of Android so it can be tested. */
 object AppLockCore {
@@ -25,19 +22,15 @@ object AppLockCore {
     fun newSalt(): ByteArray = ByteArray(16).also(SecureRandom()::nextBytes)
 
     fun hash(pin: String, salt: ByteArray, iterations: Int = ITERATIONS): ByteArray =
-        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            .generateSecret(PBEKeySpec(pin.toCharArray(), salt, iterations, 256)).encoded
+        Pbkdf2Compat.hmacSha256(pin.toCharArray(), salt, iterations, 256)
 
     /** "iterations:salt:hash", base64. */
-    fun encode(pin: String, salt: ByteArray = newSalt(), iterations: Int = ITERATIONS): String {
-        val b = Base64.getEncoder()
-        return "$iterations:${b.encodeToString(salt)}:${b.encodeToString(hash(pin, salt, iterations))}"
-    }
+    fun encode(pin: String, salt: ByteArray = newSalt(), iterations: Int = ITERATIONS): String =
+        "$iterations:${Base64Compat.encodeToString(salt)}:${Base64Compat.encodeToString(hash(pin, salt, iterations))}"
 
     fun verify(pin: String, stored: String): Boolean = try {
         val (it, salt, hash) = stored.split(':').also { require(it.size == 3) }
-        val d = Base64.getDecoder()
-        MessageDigest.isEqual(hash(pin, d.decode(salt), it.toInt()), d.decode(hash))
+        MessageDigest.isEqual(hash(pin, Base64Compat.decode(salt), it.toInt()), Base64Compat.decode(hash))
     } catch (_: Exception) { false }
 
     /** How long to wait after [failures] wrong PINs in a row: none for the first five, then 30 s doubling to an hour. */
@@ -90,6 +83,8 @@ object AppLock {
 
     /** Whether this phone has a fingerprint or face enrolled that the app can use. */
     fun biometricAvailable(ctx: Context): Boolean {
+        // BiometricPrompt arrived in Android 9 (API 28); API < 28 uses PIN unlock only.
+        if (Build.VERSION.SDK_INT < 28) return false
         // Android 9 has BiometricPrompt but no BiometricManager; ask the fingerprint service instead.
         if (Build.VERSION.SDK_INT < 29) return try {
             @Suppress("DEPRECATION")

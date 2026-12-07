@@ -91,9 +91,9 @@ class DockScreen(val ctx: Context, private val interactive: Boolean, private val
         clock.isFocusable = interactive
         root.setOnApplyWindowInsetsListener { v, insets ->
             // Stay clear of camera cut-outs; the system bars are hidden anyway.
-            val cut = insets.displayCutout
+            val cut = Compat.displayCutoutInsets(insets)
             val p = dp(20f)
-            v.setPadding(p + (cut?.safeInsetLeft ?: 0), p + (cut?.safeInsetTop ?: 0), p + (cut?.safeInsetRight ?: 0), p + (cut?.safeInsetBottom ?: 0))
+            v.setPadding(p + cut[0], p + cut[1], p + cut[2], p + cut[3])
             insets
         }
         clock.state.prompt = "${DockData.host(ctx)}:~$ date"

@@ -152,9 +152,8 @@ class MacroPadActivity : MobileActivity() {
         }
         root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(dots) })
         root.setOnApplyWindowInsetsListener { _, insets ->
-            val cutout = insets.displayCutout
-            root.setPadding(ui.dp(10) + (cutout?.safeInsetLeft ?: 0), cutout?.safeInsetTop ?: 0,
-                ui.dp(10) + (cutout?.safeInsetRight ?: 0), ui.dp(6) + (cutout?.safeInsetBottom ?: 0)); insets
+            val cut = Compat.displayCutoutInsets(insets)
+            root.setPadding(ui.dp(10) + cut[0], cut[1], ui.dp(10) + cut[2], ui.dp(6) + cut[3]); insets
         }
         setContentView(root); immersive(); updateConnections()
     }
@@ -192,7 +191,7 @@ class MacroPadActivity : MobileActivity() {
             if (lift > 0f) {
                 elevation = ui.dpf(lift)
                 val tone = if (look.glow > 0) look.borderColor ?: Palette.mix(color, Color.WHITE, 0.5f) else Color.BLACK
-                outlineSpotShadowColor = tone; outlineAmbientShadowColor = tone
+                Compat.setShadowColor(this, tone)
             }
             alpha = if (button?.optBoolean("disabled") == true) 0.45f else 1f
             contentDescription = label + if (button?.optBoolean("disabled") == true) ", disabled until configured" else ""
@@ -211,7 +210,7 @@ class MacroPadActivity : MobileActivity() {
                 this.gravity = if (inside) Gravity.CENTER_VERTICAL or (if (align == "end") Gravity.END else Gravity.START) else when (align) { "start" -> Gravity.START; "end" -> Gravity.END; else -> Gravity.CENTER_HORIZONTAL }
                 maxLines = 2; typeface = face; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 if (fixed > 0) setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fixed.toFloat() * look.scale)
-                else setAutoSizeTextTypeUniformWithConfiguration(maxOf(4, (8 * look.scale).toInt()), maxOf(6, (13 * look.scale).toInt()), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                else Compat.setAutoSizeText(this, maxOf(4, (8 * look.scale).toInt()), maxOf(6, (13 * look.scale).toInt()), 1, (11f * look.scale).coerceIn(6f, 16f))
                 visibility = if (look.position == "none" || label.isEmpty()) View.GONE else View.VISIBLE
             }, if (inside) ui.lp(0, -2, 1f, start = 6) else ui.lp(-1, ui.dp(34), top = 5))
             key.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->

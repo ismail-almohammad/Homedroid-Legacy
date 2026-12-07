@@ -49,9 +49,15 @@ gobuild() { # abi srcdir package name [extra-ldflags] [tags]
     *) echo "unsupported ABI: $abi" >&2; exit 1 ;;
   esac
   mkdir -p "$out/$abi"
-  echo "==> $name ($abi)"
+  echo "==> $name ($abi, API $API)"
+  # Disable RELR/packed dynamic relocations: Android 7.0's linker ignores DT_ANDROID_RELR
+  # (0x6fffe000) and segfaults immediately on startup when API >= 28 relocation packing is used.
+  local reloc_flags="-Wl,--pack-dyn-relocs=none"
   (cd "$src" && GOOS=android GOARCH=$goarch GOARM=$goarm CGO_ENABLED=1 CC="$toolchain/$cc" \
-    go build -mod=mod -trimpath -buildvcs=false -tags="$tags" -ldflags="-s -w $extra" -o "$out/$abi/lib$name.so" "$pkg")
+    CGO_LDFLAGS="$reloc_flags" \
+    go build -mod=mod -trimpath -buildvcs=false -tags="$tags" \
+    -ldflags="-s -w -extldflags=$reloc_flags $extra" \
+    -o "$out/$abi/lib$name.so" "$pkg")
 }
 
 mkdir -p "$work"

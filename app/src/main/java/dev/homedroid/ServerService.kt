@@ -1,8 +1,5 @@
 package dev.homedroid
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -57,11 +54,11 @@ class ServerService : Service() {
             private set
 
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, ServerService::class.java))
+            Compat.startForegroundService(ctx, Intent(ctx, ServerService::class.java))
         }
 
         fun restart(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, ServerService::class.java).setAction(ACTION_RESTART))
+            Compat.startForegroundService(ctx, Intent(ctx, ServerService::class.java).setAction(ACTION_RESTART))
         }
 
         fun install(ctx: Context, app: AppDef) = startJob(ctx, ACTION_INSTALL, app)
@@ -72,7 +69,8 @@ class ServerService : Service() {
         /** Updates each app in [ids] sequentially inside a single batched server restart. */
         fun updateAll(ctx: Context, ids: List<String>) {
             if (ids.isEmpty()) return
-            ctx.startForegroundService(
+            Compat.startForegroundService(
+                ctx,
                 Intent(ctx, ServerService::class.java).setAction(ACTION_UPDATE_ALL)
                     .putStringArrayListExtra(EXTRA_APPS, ArrayList(ids))
             )
@@ -89,7 +87,8 @@ class ServerService : Service() {
         private fun startJob(
             ctx: Context, action: String, app: AppDef, deleteData: Boolean = false, deleteLibrary: Boolean = false,
         ) {
-            ctx.startForegroundService(
+            Compat.startForegroundService(
+                ctx,
                 Intent(ctx, ServerService::class.java).setAction(action).putExtra(EXTRA_APP, app.id)
                     .putExtra(EXTRA_DELETE_DATA, deleteData).putExtra(EXTRA_DELETE_LIBRARY, deleteLibrary)
             )
@@ -97,7 +96,8 @@ class ServerService : Service() {
 
         /** Takes over app or deployment [id] ([kind] "app" or "deploy") from cluster member [from]. */
         fun move(ctx: Context, kind: String, id: String, from: String, library: Boolean, removeSource: Boolean) {
-            ctx.startForegroundService(
+            Compat.startForegroundService(
+                ctx,
                 Intent(ctx, ServerService::class.java).setAction(ACTION_MOVE).putExtra(EXTRA_KIND, kind)
                     .putExtra(EXTRA_APP, id).putExtra(EXTRA_FROM, from)
                     .putExtra(EXTRA_DELETE_LIBRARY, library).putExtra(EXTRA_DELETE_DATA, removeSource)
@@ -121,13 +121,15 @@ class ServerService : Service() {
 
         /** Installs Paper [version] with its required Java runtime and restarts Minecraft if enabled. */
         fun switchMinecraftVersion(ctx: Context, version: String) {
-            ctx.startForegroundService(
+            Compat.startForegroundService(
+                ctx,
                 Intent(ctx, ServerService::class.java).setAction(ACTION_MINECRAFT_VERSION).putExtra(EXTRA_VERSION, version)
             )
         }
 
         private fun startDeployJob(ctx: Context, action: String, id: String) {
-            ctx.startForegroundService(
+            Compat.startForegroundService(
+                ctx,
                 Intent(ctx, ServerService::class.java).setAction(action).putExtra(EXTRA_DEPLOY, id)
             )
         }
@@ -159,9 +161,9 @@ class ServerService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "homedroid:server")
             .apply { setReferenceCounted(false); acquire() }
         @Suppress("DEPRECATION")
-        wifiLock = getSystemService(WifiManager::class.java)
-            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "homedroid:server")
-            .apply { setReferenceCounted(false); acquire() }
+        wifiLock = applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "homedroid:server")
+            ?.apply { setReferenceCounted(false); acquire() }
         worker.execute(::launch)
         dashboard = Dashboard(this).also {
             try {
@@ -171,11 +173,20 @@ class ServerService : Service() {
             }
         }
         current = this
+        val lowRam = Compat.isLowRamDevice(this)
         scheduler.scheduleWithFixedDelay(::checkAutoDeploys, AUTO_DEPLOY_MINUTES, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
         // Phones joining or leaving change the balancer's upstreams.
-        scheduler.scheduleWithFixedDelay({ runCatching { DeployOps(this, Paths(this)).refreshBalancer() } }, 1, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
+        scheduler.scheduleWithFixedDelay({
+            runCatching {
+                val paths = Paths(this)
+                if (!lowRam || Deploys(this, paths).all().any { it.balance != null }) {
+                    DeployOps(this, paths).refreshBalancer()
+                }
+            }
+        }, 1, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
         // Home-screen widgets, if any are placed. A failure must not cancel the schedule.
-        scheduler.scheduleWithFixedDelay({ runCatching { StatusWidget.refresh(this) } }, 5, 60, TimeUnit.SECONDS)
+        val widgetPeriod = if (lowRam) 120L else 60L
+        scheduler.scheduleWithFixedDelay({ runCatching { StatusWidget.refresh(this) } }, 5, widgetPeriod, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -253,7 +264,7 @@ class ServerService : Service() {
         }
         alpine.refreshShellRc()
         val cfg = Config(this)
-        val next = Supervisor(paths, Services.enabled(this, paths, cfg))
+        val next = Supervisor(paths, Services.enabled(this, paths, cfg), lowRam = Compat.isLowRamDevice(this))
         if (stopping) return
         ownedSupervisor = next
         supervisor = next
@@ -469,8 +480,8 @@ class ServerService : Service() {
     /** Pulls [app]'s images and runs its install script; returns an error, or null. */
     private fun installApp(app: AppDef, apps: Apps, alpine: Alpine, paths: Paths): String? {
         val arch = Oci.archFor(paths.libDir)
-        if (app.arches.isNotEmpty() && arch !in app.arches) {
-            throw java.io.IOException("${app.name} isn't available for this phone's CPU ($arch)")
+        LegacyProfileCore.blockedReason(app.id, app.arches, arch, Compat.isLowRamDevice(this))?.let {
+            throw java.io.IOException("${app.name}: $it")
         }
         alpine.ensure(Jobs::line)
         for ((key, ref) in app.images) {
@@ -639,12 +650,10 @@ class ServerService : Service() {
     }
 
     private fun startInForeground() {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Server", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        val notification = Compat.notificationBuilder(this, CHANNEL, "Server", Compat.IMPORTANCE_LOW)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Homedroid server running")
             .setContentIntent(open)

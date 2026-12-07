@@ -36,13 +36,14 @@ jobs:
           chmod +x native/*.sh
           native/build-all.sh $ABIS
 
-      - name: Verify ELF32 ARMv7 & Android 7 (API 24) symbol compatibility
+      - name: Verify ELF32 ARMv7 & Android 7 (API 24) symbol/relocation compatibility
         run: |
           ls -lh app/src/main/jniLibs/armeabi-v7a/
           for f in app/src/main/jniLibs/armeabi-v7a/*.so; do
             echo "=== Checking $f ==="
             file "$f"
             readelf -h "$f" | grep -E "Class:|Machine:"
+            readelf -d "$f" 2>/dev/null | grep -E "ANDROID_RELR|0x6fffe00[013]" && { echo "ERROR: $f uses RELR relocations unsupported on Android 7.0!"; exit 1; } || true
             readelf -V "$f" 2>/dev/null | grep -E "LIBC_[OPQRSTUV]" && { echo "ERROR: $f requires API > 24 Bionic symbol!"; exit 1; } || true
           done
           sha256sum app/src/main/jniLibs/armeabi-v7a/*.so > app/src/main/jniLibs/armeabi-v7a/SHA256SUMS.txt

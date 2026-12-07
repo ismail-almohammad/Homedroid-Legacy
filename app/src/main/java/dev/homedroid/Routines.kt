@@ -41,7 +41,17 @@ class Routines(context: Context, private val ai: Ai) {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "routines").apply { isDaemon = true } }
     @Volatile private var running: String? = null
 
-    fun start() { scheduler.scheduleWithFixedDelay(::tick, 30, 30, TimeUnit.SECONDS) }
+    private var scheduled = false
+
+    @Synchronized
+    fun start() {
+        if (!scheduled && ai.cfg.enabled) {
+            scheduled = true
+            scheduler.scheduleWithFixedDelay(::tick, 30, 30, TimeUnit.SECONDS)
+        }
+    }
+
+    fun ensureStarted() = start()
 
     fun stop() { scheduler.shutdownNow(); worker.shutdownNow() }
 

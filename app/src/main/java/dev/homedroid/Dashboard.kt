@@ -24,8 +24,9 @@ class Dashboard(private val ctx: Context) {
     private val files = FileBrowser(ctx, paths)
     private val ssh = SshAdmin(paths, alpine)
     private val auth = AuthSecurity(cfg.dashboardAuth, persist = { cfg.dashboardAuth = it })
+    private val lowRam = Compat.isLowRamDevice(ctx)
     // Room for live views and downloads forwarded to other phones, which hold a thread each.
-    private val http = Http(cfg.dashboardPort, threads = 32, handler = ::handle)
+    private val http = Http(cfg.dashboardPort, threads = LegacyProfileCore.httpMaxThreads(32, lowRam), handler = ::handle)
     private val cluster = Cluster(ctx) { r, peer -> route(r, peer) }
     private val network = NetworkTools(ctx, paths)
     private val ai = Ai(ctx)
@@ -51,10 +52,12 @@ class Dashboard(private val ctx: Context) {
         domains.start()
         ddns.start()
         repeater.resume()
-        try {
-            cluster.start()
-        } catch (e: java.io.IOException) {
-            Jobs.line("cluster port could not open: ${e.message}")
+        if (!lowRam || cluster.state.peers().isNotEmpty()) {
+            try {
+                cluster.start()
+            } catch (e: java.io.IOException) {
+                Jobs.line("cluster port could not open: ${e.message}")
+            }
         }
     }
 
@@ -132,8 +135,9 @@ class Dashboard(private val ctx: Context) {
         return when {
             r.method == "GET" && seg.isEmpty() -> Response.json(cluster.json())
             r.method != "POST" -> Response.error(404, "No such cluster endpoint")
-            seg == listOf("discover") -> { cluster.discovery.discover(); Response.ok() }
+            seg == listOf("discover") -> { cluster.ensureStarted(); cluster.discovery.discover(); Response.ok() }
             seg == listOf("pair") -> {
+                cluster.ensureStarted()
                 val target = body.optString("address").trim()
                 // "host", "host:port" or "[v6]:port"
                 val m = Regex("""^\[?([0-9A-Za-z.:%-]+?)]?(?::(\d{1,5}))?$""").matchEntire(target)
@@ -167,7 +171,9 @@ class Dashboard(private val ctx: Context) {
         if (r.headers["if-none-match"] == etag) return Response(304, ByteArray(0), "text/html; charset=utf-8", headers)
         val gzip = r.headers["accept-encoding"].orEmpty().contains("gzip")
         return Response(
-            200, if (gzip) pageGzip else pageRaw, "text/html; charset=utf-8",
+            200,
+            if (gzip) pageGzip else ctx.assets.open("dashboard.html").use { it.readBytes() },
+            "text/html; charset=utf-8",
             if (gzip) headers + ("Content-Encoding" to "gzip") else headers,
         )
     }
@@ -178,7 +184,11 @@ class Dashboard(private val ctx: Context) {
     private fun vendor(r: Request): Response {
         val name = r.path.removePrefix("/vendor/")
         if (name !in VENDOR) return Response.error(404, "not found")
-        val gz = vendorCache.getOrPut(name) {
+        val gz = if (lowRam) {
+            java.io.ByteArrayOutputStream().also { out ->
+                java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
+            }.toByteArray()
+        } else vendorCache.getOrPut(name) {
             java.io.ByteArrayOutputStream().also { out ->
                 java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
             }.toByteArray()
@@ -200,11 +210,12 @@ class Dashboard(private val ctx: Context) {
         return Response(200, bytes, "image/png", mapOf("Cache-Control" to "max-age=86400"))
     }
 
-    private val pageRaw by lazy { ctx.assets.open("dashboard.html").use { it.readBytes() } }
     private val sharePage by lazy { ctx.assets.open("direct-share.html").use { it.readBytes() } }
     private val shareScript by lazy { ctx.assets.open("direct-share.js").use { it.readBytes() } }
     private val pageGzip by lazy {
-        java.io.ByteArrayOutputStream().also { out -> java.util.zip.GZIPOutputStream(out).use { it.write(pageRaw) } }.toByteArray()
+        java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("dashboard.html").use { it.copyTo(z) } }
+        }.toByteArray()
     }
 
     /** The API itself; [peer] is set when another phone in the cluster sent the request. */
@@ -382,8 +393,10 @@ class Dashboard(private val ctx: Context) {
                 m.service,
             )
         })
+        val ociArch = runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm")
         val catalog = jsonArray(apps.catalog.map { a ->
             val installed = apps.isInstalled(a)
+            val blocked = LegacyProfileCore.blockedReason(a.id, a.arches, ociArch, lowRam)
             val o = JSONObject()
                 .put("id", a.id)
                 .put("name", a.name)
@@ -398,6 +411,7 @@ class Dashboard(private val ctx: Context) {
                 .put("storageLabel", a.storageLabel ?: JSONObject.NULL)
                 .put("storageDir", cfg.storageDir(a) ?: JSONObject.NULL)
                 .put("sharedWith", jsonArray(apps.sharing(a).map { it.name }))
+            if (blocked != null && !installed) o.put("notice", blocked)
             var mcState: MinecraftCore.State? = null
             if (installed) {
                 AppUpdates.statusFor(ctx, apps, alpine, a)?.let { o.put("update", it.toJson()) }
@@ -583,7 +597,7 @@ class Dashboard(private val ctx: Context) {
         if (id == "ai") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "AI can only be turned on or off")
             ai.cfg.enabled = action == "enable"
-            if (ai.cfg.enabled) ai.start() else ai.stop()
+            if (ai.cfg.enabled) { ai.start(); routines.ensureStarted() } else ai.stop()
             // Starts or stops the on-phone model with the other services.
             ServerService.restart(ctx)
             return Response.ok()
@@ -599,7 +613,13 @@ class Dashboard(private val ctx: Context) {
         val app = apps.catalog.firstOrNull { it.id == id } ?: return Response.error(404, "no module $id")
         if (Jobs.running && action in setOf("install", "update", "remove", "clear")) return Response.error(409, "another install is running")
         when (action) {
-            "install" -> ServerService.install(ctx, app)
+            "install" -> {
+                val arch = runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm")
+                LegacyProfileCore.blockedReason(app.id, app.arches, arch, lowRam)?.let {
+                    return Response.error(409, "${app.name}: $it")
+                }
+                ServerService.install(ctx, app)
+            }
             "update" -> {
                 if (!apps.isInstalled(app)) return Response.error(409, "${app.name} isn't installed")
                 ServerService.update(ctx, app)

@@ -251,6 +251,8 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
      * *_mediacodec encoder, and everything else runs Alpine's jellyfin-ffmpeg.
      */
     private fun writeFfmpegShim() {
+        val ffmpegBin = File(paths.exe("ffmpeg"))
+        if (!ffmpegBin.exists()) return
         val shim = File(root, FFMPEG_SHIM.removePrefix("/"))
         shim.parentFile!!.mkdirs()
         // env(1) would read the "==" in the APK path as an assignment, so go through a link.
@@ -323,7 +325,8 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
 
     private fun arch(): String = when (File(ctx.applicationInfo.nativeLibraryDir).name) {
         "arm64" -> "aarch64"
-        "arm" -> "armv7"
+        // Homedroid Legacy uses Alpine armhf on 32-bit ARMv7 (all lightweight server packages verified available).
+        "arm" -> "armhf"
         "x86_64" -> "x86_64"
         else -> throw IOException("unsupported CPU: ${ctx.applicationInfo.nativeLibraryDir}")
     }

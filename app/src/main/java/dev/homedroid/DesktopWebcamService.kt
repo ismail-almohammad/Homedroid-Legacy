@@ -2,8 +2,6 @@ package dev.homedroid
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -47,7 +45,7 @@ class DesktopWebcamService : Service() {
     companion object {
         @Volatile var instance: DesktopWebcamService? = null
             private set
-        fun arm(ctx: Context) { ctx.startForegroundService(Intent(ctx, DesktopWebcamService::class.java)) }
+        fun arm(ctx: Context) { Compat.startForegroundService(ctx, Intent(ctx, DesktopWebcamService::class.java)) }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, DesktopWebcamService::class.java)) }
         fun cameras(ctx: Context): JSONArray = JSONArray().apply {
             val manager = ctx.getSystemService(CameraManager::class.java)
@@ -86,11 +84,9 @@ class DesktopWebcamService : Service() {
         thread = HandlerThread("desktop-camera").apply { start() }; handler = Handler(thread.looper)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { stopSelf(); return }
         try {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("desktop-webcam", "Desktop webcam", NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(this, 20, Intent(this, MacroPadActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val stop = PendingIntent.getService(this, 21, Intent(this, DesktopWebcamService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-            val notification = Notification.Builder(this, "desktop-webcam").setSmallIcon(R.drawable.ic_stat)
+            val notification = Compat.notificationBuilder(this, "desktop-webcam", "Desktop webcam", Compat.IMPORTANCE_LOW).setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Desktop webcam ready").setContentText("Paired computers can request the camera")
                 .setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(null, "Stop webcam", stop).build()).build()
             if (Build.VERSION.SDK_INT >= 30) startForeground(8, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)

@@ -215,15 +215,15 @@ class Solver(private val ctx: Context, private val cfg: Config) {
                     if (page != last) { last = page; note("  page: ${page?.name?.lowercase() ?: "unknown"}") }
                     when (page) {
                         SolverCore.Page.BLOCKED -> finish(fail("Cloudflare blocked this request: it is not a check that can be passed", start))
-                        SolverCore.Page.CLEAR -> if (++clearPolls >= 2) collect() else main.postDelayed(this, token, POLL_MS)
-                        else -> { clearPolls = 0; main.postDelayed(this, token, POLL_MS) }
+                        SolverCore.Page.CLEAR -> if (++clearPolls >= 2) collect() else Compat.postDelayedWithToken(main, this, token, POLL_MS)
+                        else -> { clearPolls = 0; Compat.postDelayedWithToken(main, this, token, POLL_MS) }
                     }
                 }
             }
         }
 
         if (job.method == "POST") web.postUrl(job.url, (job.postData ?: "").toByteArray()) else web.loadUrl(job.url)
-        main.postDelayed(poll, token, POLL_MS)
+        Compat.postDelayedWithToken(main, poll, token, POLL_MS)
     }
 
     /** What the page is now; a page that hasn't finished loading counts as still being a check. */

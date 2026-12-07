@@ -240,7 +240,7 @@ class NetworkTools(private val ctx: Context, private val paths: Paths) {
 
         @Synchronized fun kill() {
             if (pgid > 0) runCatching { Os.kill(-pgid, SIGKILL) }
-            process?.takeIf { it.isAlive }?.destroyForcibly()
+            process?.takeIf(ProcessCompat::isAlive)?.let(ProcessCompat::destroyForcibly)
         }
 
         fun run(argv: List<String>, upload: Boolean = false): Int {

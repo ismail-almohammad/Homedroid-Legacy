@@ -9,7 +9,6 @@ import java.nio.charset.Charset
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZonedDateTime
-import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** When a routine runs: daily or on weekdays at a time, or every few hours. */
@@ -125,7 +124,7 @@ object RoutineText {
         val cs = charset(m.groupValues[1])
         val data = m.groupValues[3]
         try {
-            if (m.groupValues[2].equals("B", true)) String(Base64.getMimeDecoder().decode(data), cs)
+            if (m.groupValues[2].equals("B", true)) String(Base64Compat.decodeMime(data), cs)
             else String(qp(data.replace('_', ' ').toByteArray(Charsets.ISO_8859_1)), cs)
         } catch (_: Exception) { m.value }
     }.let(::clean)
@@ -191,7 +190,7 @@ object RoutineText {
         }
         if (!type.startsWith("text/")) return ""
         val bytes = when (encoding.trim().lowercase()) {
-            "base64" -> try { Base64.getMimeDecoder().decode(String(raw, Charsets.ISO_8859_1).replace(Regex("[^A-Za-z0-9+/=]"), "").let { it.substring(0, it.length / 4 * 4) }) } catch (_: Exception) { ByteArray(0) }
+            "base64" -> try { Base64Compat.decodeMime(String(raw, Charsets.ISO_8859_1).replace(Regex("[^A-Za-z0-9+/=]"), "").let { it.substring(0, it.length / 4 * 4) }) } catch (_: Exception) { ByteArray(0) }
             "quoted-printable" -> qp(raw)
             else -> raw
         }

@@ -1,0 +1,93 @@
+# Homedroid Legacy — Documented Android 7.0 (API 24), ARMv7 & 1 GB RAM Patches
+
+This document records all modifications made on top of upstream [sudiptacmd/homedroid](https://github.com/sudiptacmd/homedroid) (`v1.0.0`, commit `3a24f37`, GPL-3.0) to support Android 7.0 (API 24), 32-bit ARMv7 (`armeabi-v7a`), Alpine Linux `armhf`, and 1 GB RAM devices (target device: Motorola Moto C XT1754, MediaTek MT6737M, Linux kernel `3.18.35+`).
+
+---
+
+## 1. Gradle, SDK, Desugaring & Packaging (`app/build.gradle.kts`)
+
+- **`minSdk = 24`**, **`targetSdk = 36`** (kept at modern target SDK to preserve modern security mechanisms and foreground service / storage protections on newer Android versions).
+- **Version:** `versionCode = 10001`, `versionName = "1.0.0-legacy.1"`.
+- **Core Library Desugaring with NIO:**
+  - Enabled `compileOptions.isCoreLibraryDesugaringEnabled = true`.
+  - Added `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")` to provide `java.nio.file.*`, `java.time.*`, and `java.util.Optional`/stream APIs on API 24–25 without adding third-party runtime libraries.
+- **Strictly 32-bit ARMv7 (`armeabi-v7a`) ABI Split:**
+  - Configured `splits.abi` to include **only** `armeabi-v7a` (`isUniversalApk = false`). No `arm64-v8a` or `x86_64` binaries are packaged.
+  - Preserved `packaging.jniLibs.useLegacyPackaging = true` and `keepDebugSymbols += "**/*.so"` so bundled native daemons are extracted intact to `nativeLibraryDir`.
+
+---
+
+## 2. Resources & Launcher Icons
+
+- **Adaptive icon split for API < 26:**
+  - Moved `app/src/main/res/mipmap-anydpi/ic_launcher.xml` to `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml` (AAPT2 rejects `<adaptive-icon>` when `minSdk < 26`).
+  - Added legacy raster launcher PNG icons in `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png`.
+- **Theme attributes split by API level:**
+  - Moved `android:windowLightNavigationBar` (API 27) into `app/src/main/res/values-v27/styles.xml`.
+  - Moved `android:windowLayoutInDisplayCutoutMode` (API 28) into `app/src/main/res/values-v28/dock.xml`.
+
+---
+
+## 3. Centralized Compatibility Layers (`CompatCore.kt` & `Compat.kt`)
+
+### `CompatCore.kt` (Pure Kotlin, JVM-testable)
+- **`Base64Compat`:** Pure-Kotlin RFC 4648 Standard & URL-safe Base64 encoder/decoder replacing `java.util.Base64` (API 26) across `AppLock.kt`, `SecretStore.kt`, `SshAdmin.kt`, `Tailscale.kt`, `Terminal.kt`, `Cluster.kt`, `Dashboard.kt`, `RoutinesCore.kt`, `MacroAssets.kt`, `Solver.kt`, and `MotionRecorder.kt`.
+- **`Pbkdf2Compat`:** Pure-Kotlin RFC 2898 PBKDF2-HMAC-SHA256 implementation built on JCA `Mac.getInstance("HmacSHA256")` (available since API 1), replacing `SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")` which throws `NoSuchAlgorithmException` on Android 7.0 (added in API 26). Verified bit-for-bit identical against JDK `PBKDF2WithHmacSHA256` in `CompatCoreTest`.
+- **`ProcessCompat`:** API 24-safe replacements for Java 8 `Process` APIs added in Android API 26 (`isAlive`, `waitFor(timeout, unit)`, `destroyForcibly`), using `exitValue()` polling and `destroy()` on API < 26.
+- **`LegacyProfileCore`:** Low-RAM (`<= 1536 MB`) and 32-bit ARM (`armeabi-v7a`) runtime policy:
+  - Heavy / 64-bit-only catalog module gating (`HEAVY_APPS`: `jellyfin`, `immich`, `homeassistant`, `prowlarr`, `radarr`, `sonarr`, `seerr`, `stalwart`, `minecraft`, `filex`).
+  - Go daemon memory environment tuning (`GOGC=25` and per-daemon `GOMEMLIMIT`: `sshd=16MiB`, `caddy=28MiB`, `cloudflared=28MiB`, `tailscaled=28MiB`).
+  - HTTP thread pool cap (`10` max worker threads on low-RAM devices) and supervisor `LogRing` capacity cap (`80` lines vs `200` default).
+
+### `Compat.kt` (Android API 24–36 Bridge)
+- **Foreground Services & Notifications:**
+  - `Compat.startForegroundService()` uses `Context.startForegroundService()` on API >= 26 and `Context.startService()` on API 24–25.
+  - `Compat.foregroundServicePendingIntent()` uses `PendingIntent.getForegroundService()` on API >= 26 and `PendingIntent.getService()` on API 24–25.
+  - `Compat.notificationBuilder()` creates a `NotificationChannel` on API >= 26, and configures classic `Notification.Builder(ctx)` priority/sound/vibration on API 24–25 (including `ServerService`, `CameraService`, `DesktopWebcamService`, `DockLauncher`, and `Updater`).
+  - `Compat.setTimeoutAfter()` guards `Notification.Builder.setTimeoutAfter()` (API 26).
+  - `Compat.mutableFlag()` guards `PendingIntent.FLAG_MUTABLE` (API 31).
+- **UI & Window APIs (API 26–29):**
+  - `Compat.typeface()` maps weight/italic onto `sans-serif-light` / `sans-serif-medium` / `Typeface.BOLD` on API < 28 instead of `Typeface.create(base, weight, italic)`.
+  - `Compat.setHeading()`, `Compat.setTooltip()`, `Compat.disableAutofill()`, `Compat.setLineHeight()`, `Compat.setShadowColor()`, `Compat.setAutoSizeText()`, `Compat.displayCutoutInsets()`, `Compat.animatorsEnabled()`, `Compat.lightNavBarFlag()`.
+  - `Compat.setShowWhenLocked()`, `Compat.setTurnScreenOn()`, `Compat.requestDismissKeyguard()` fall back to `WindowManager.LayoutParams.FLAG_*` on API < 27/26.
+  - `Compat.postDelayedWithToken()` replaces `Handler.postDelayed(r, token, delay)` (API 28) using `Message.obtain(handler, r)` + `sendMessageDelayed`.
+- **System & Package APIs:**
+  - `Compat.deviceName()` guards `Settings.Global.DEVICE_NAME` (API 25), falling back to `Build.MANUFACTURER + Build.MODEL`.
+  - `Compat.webViewMajorVersion()` guards `WebView.getCurrentWebViewPackage()` (API 26), falling back to `Settings.Global["webview_provider"]` / Chrome / WebView package lookup via `PackageManager`.
+  - `Compat.longVersionCode()`, `Compat.packageSigningFlags()`, `Compat.signingCertStrings()`, `Compat.canRequestPackageInstalls()` guard API 26–28 `PackageManager` APIs (`Updater.kt`).
+
+---
+
+## 4. Runtime & Service Compatibility Fixes
+
+- **`ServerService.kt`:** Uses `applicationContext.getSystemService(WifiManager::class.java)` (avoids Android 7 `IllegalStateException` when calling `getSystemService(WIFI_SERVICE)` on a non-application Service context), `Compat.startForegroundService`, and classic notification fallback.
+- **`AppArchive.kt`:** Guards `Files.getPosixFilePermissions()` and `Files.setPosixFilePermissions()` (not supported by `desugar_jdk_libs_nio` on API < 26, flagged by Lint `NioDesugaring`) with `android.system.Os.lstat()` / `android.system.Os.chmod()` (API 21+) on Android 7.0.
+- **`CameraService.kt`, `DesktopWebcamService.kt`, `DockLauncher.kt`, `StatusWidget.kt`, `Updater.kt`:** Guarded all API 26+ foreground service, notification channel, `PendingIntent`, and `PackageManager` calls.
+- **`Updater.kt`:** Pointed release repository to `ismail-almohammad/Homedroid-Legacy`.
+- **`Supervisor.kt`, `Alpine.kt`, `Domains.kt`, `Tailscale.kt`, `LlamaRuntime.kt`, `NetworkTools.kt`:** Replaced `Process.isAlive()`/`waitFor(timeout)`/`destroyForcibly()` with `ProcessCompat`.
+- **`RoutinesCore.kt` / `Routines.kt`:** Replaced `Pattern.asPredicate()` (API 26) and made scheduler startup lazy so background threads do not start unless AI/routines are enabled.
+
+---
+
+## 5. ARMv7 (`armeabi-v7a`) Native Binaries & Alpine `armhf`
+
+- **Critical Android 7.0 Linker Fix (`DT_ANDROID_RELR`):**
+  - Upstream `v1.0.0` `armeabi-v7a` binaries were compiled against API 28, causing LLD to emit `DT_ANDROID_RELR` (`0x6fffe000`) dynamic relocation entries. Android 7.0's dynamic linker ignores `DT_ANDROID_RELR` and immediately crashes with `SIGSEGV`.
+  - Updated `native/build.sh`, `native/build-proot.sh`, `native/build-all.sh`, `tools/build-go-native.ps1`, `tools/build-proot-native.ps1`, and GitHub Actions workflows to compile exclusively for `ANDROID_API=24` (`armv7a-linux-androideabi24-clang`) with **`-Wl,--pack-dyn-relocs=none`**, plus automated ELF verification rejecting any `ANDROID_RELR` / `0x6fffe00*` tag or `LIBC_O+` symbol.
+- **FFmpeg omitted by default (`SKIP_FFMPEG=1`):**
+  - Upstream `libffmpeg.so` (18.4 MB) links `@LIBC_P` (`glob`, `iconv`) unavailable in Android 7.0's `libc.so` and is only needed for Jellyfin hardware transcoding (unsupported on 1 GB RAM). `Alpine.kt` now guards `writeFfmpegShim()` when `libffmpeg.so` is absent.
+- **Alpine Linux `armhf` Userspace (`Alpine.kt`):**
+  - Mapped 32-bit ARM (`"arm"`) in `Alpine.kt` to Alpine's **`armhf`** minirootfs (`alpine-minirootfs-3.24.2-armhf.tar.gz`) instead of `armv7`, matching the requested Alpine ARMHF userspace while keeping `apk` repositories aligned on Alpine `v3.24`.
+
+---
+
+## 6. 1 GB RAM Optimizations
+
+- **Go Daemons (`Services.kt` + `CompatCore.kt`):** Set `GOGC=25` and tight `GOMEMLIMIT` budgets (`sshd=16MiB`, `caddy=28MiB`, `cloudflared=28MiB`, `tailscaled=28MiB`) on low-RAM devices.
+- **HTTP Server (`Http.kt` + `Dashboard.kt`):** Switched from fixed unbounded-lifetime thread pool to a dynamically scaling `ThreadPoolExecutor` with `allowCoreThreadTimeOut(true)` and capped max worker threads (`10` on <= 1536 MB RAM).
+- **Dashboard Memory (`Dashboard.kt` + `dashboard.html`):**
+  - Avoid retaining both uncompressed `pageRaw` and compressed `pageGzip` in heap on low-RAM devices.
+  - Lazy `Cluster.start()` — skip cluster polling/mDNS overhead when no peers are paired.
+  - Relaxed `dashboard.html` polling intervals by 2x when reported device RAM <= 1536 MB and skipped unpaired background cluster polling.
+- **Supervisor (`Supervisor.kt`):** Reduced `LogRing` buffer capacity (`80` vs `200` lines) on low-RAM devices to reduce retained heap strings.
+- **Conservative Module Gating (`Dashboard.kt` + `AppsActivity.kt` + `CompatCore.kt`):** Heavy / 64-bit-only catalog modules (`jellyfin`, `immich`, `homeassistant`, `prowlarr`, `radarr`, `sonarr`, `seerr`, `stalwart`, `minecraft`, `filex`) are blocked with HTTP `409 Conflict` and an explicit explanation on 1 GB RAM / 32-bit devices; core services (SSH/SFTP, Caddy, built-in File Server, lightweight web apps) and lightweight ARMv7 Alpine modules (`mosquitto`, `aria2`, `adguard`, `syncthing`, `vaultwarden`, `qbittorrent`) remain available on demand.

@@ -146,7 +146,7 @@ class AppsActivity : MobileActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, design.lp(design.dp(40), design.dp(40), end = Space.SM))
         val words = design.column()
-        words.addView(design.text(app.name, TypeStyle.TitleMedium).apply { isAccessibilityHeading = true })
+        words.addView(design.text(app.name, TypeStyle.TitleMedium).apply { Compat.setHeading(this) })
         words.addView(design.text("Port ${app.port} · ${app.size}", TypeStyle.BodySmall, p.onSurfaceVariant), design.lp(top = 2))
         head.addView(words, design.lp(0, -2, 1f))
         val pill = design.pill()
@@ -164,7 +164,7 @@ class AppsActivity : MobileActivity() {
         ModuleResources.of(this, app.id)?.let { resources ->
             box.addView(design.text(resources.summary, TypeStyle.BodySmall, p.onSurfaceVariant).apply {
                 maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                tooltipText = resources.summary
+                Compat.setTooltip(this, resources.summary)
             }, design.lp(top = Space.XS))
         }
         val notice = design.text("", TypeStyle.BodySmall).apply {
@@ -186,12 +186,22 @@ class AppsActivity : MobileActivity() {
             box.addView(r, design.lp(top = Space.XS))
         }
 
+        val blocked = LegacyProfileCore.blockedReason(
+            app.id,
+            app.arches,
+            runCatching { Oci.archFor(Paths(this).libDir) }.getOrDefault("arm"),
+            Compat.isLowRamDevice(this),
+        )
         val actions = design.row()
-        val install = design.button("Install", ButtonKind.Filled, compact = true) {
-            design.haptic(box, Haptic.Confirm)
-            ServerService.install(this, app)
-            design.snackbar("Installing ${app.name}. You can leave this screen.")
-        }
+        val install = design.button(if (blocked != null) "Unavailable" else "Install", ButtonKind.Filled, compact = true) {
+            if (blocked != null) {
+                design.snackbar("${app.name}: $blocked")
+            } else {
+                design.haptic(box, Haptic.Confirm)
+                ServerService.install(this, app)
+                design.snackbar("Installing ${app.name}. You can leave this screen.")
+            }
+        }.apply { if (blocked != null) alpha = 0.55f }
         val open = design.button("Open", ButtonKind.Filled, compact = true) {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:${app.port}"))) }
                 .onFailure { design.snackbar("Install a browser to open ${app.name}") }
@@ -362,7 +372,7 @@ class AppsActivity : MobileActivity() {
             AppUpdatesCore.STATUS_ERROR -> "Couldn't check for updates: ${upd?.error ?: "check failed"}. Tap to update anyway."
             else -> "Update ${app.name}"
         }
-        if (c.update.tooltipText != tip) c.update.tooltipText = tip
+        Compat.setTooltip(c.update, tip)
         if (c.update.contentDescription != tip) c.update.contentDescription = tip
     }
 
