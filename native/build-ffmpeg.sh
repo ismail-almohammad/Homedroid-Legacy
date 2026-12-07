@@ -9,7 +9,7 @@ set -euo pipefail
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.2}"
 FFMPEG_SHA256="${FFMPEG_SHA256:-8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e}"
-API=28
+API="${ANDROID_API:-24}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$here/.work"
@@ -23,7 +23,7 @@ fi
 [[ -d "$ndk" ]] || { echo "Android NDK not found; set ANDROID_NDK_HOME" >&2; exit 1; }
 tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
-if (($#)); then abis=("$@"); else abis=(arm64-v8a armeabi-v7a x86_64); fi
+if (($#)); then abis=("$@"); else abis=(armeabi-v7a); fi
 
 mkdir -p "$work"
 cd "$work"

@@ -1,5 +1,5 @@
 # Windows cross-build for the Go daemons. proot/FFmpeg still use native/build-all.sh on Linux.
-param([string[]]$Abis = @('arm64-v8a', 'armeabi-v7a', 'x86_64'))
+param([string[]]$Abis = @('armeabi-v7a'))
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/dev.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -55,9 +55,9 @@ foreach ($src in $sources) {
         }
         foreach ($abi in $Abis) {
             $triple = switch ($abi) {
-                'arm64-v8a' { $env:GOARCH='arm64'; 'aarch64-linux-android28' }
-                'armeabi-v7a' { $env:GOARCH='arm'; $env:GOARM='7'; 'armv7a-linux-androideabi28' }
-                'x86_64' { $env:GOARCH='amd64'; 'x86_64-linux-android28' }
+                'arm64-v8a' { $env:GOARCH='arm64'; 'aarch64-linux-android24' }
+                'armeabi-v7a' { $env:GOARCH='arm'; $env:GOARM='7'; 'armv7a-linux-androideabi24' }
+                'x86_64' { $env:GOARCH='amd64'; 'x86_64-linux-android24' }
                 default { throw "Unsupported ABI: $abi" }
             }
             $env:GOOS='android'; $env:CGO_ENABLED='1'

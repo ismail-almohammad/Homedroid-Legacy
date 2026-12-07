@@ -1,0 +1,54 @@
+name: Build Native ARMv7 (API 24)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - '.github/workflows/build-native-legacy.yml'
+
+env:
+  NDK_VERSION: 30.0.16248370
+  ANDROID_API: 24
+  ABIS: armeabi-v7a
+  SKIP_FFMPEG: 1
+
+jobs:
+  native-armv7:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build armeabi-v7a API 24 binaries
+        run: |
+          chmod +x native/*.sh
+          native/build-all.sh $ABIS
+
+      - name: Verify ELF32 ARMv7 & Android 7 (API 24) symbol compatibility
+        run: |
+          ls -lh app/src/main/jniLibs/armeabi-v7a/
+          for f in app/src/main/jniLibs/armeabi-v7a/*.so; do
+            echo "=== Checking $f ==="
+            file "$f"
+            readelf -h "$f" | grep -E "Class:|Machine:"
+            readelf -V "$f" 2>/dev/null | grep -E "LIBC_[OPQRSTUV]" && { echo "ERROR: $f requires API > 24 Bionic symbol!"; exit 1; } || true
+          done
+          sha256sum app/src/main/jniLibs/armeabi-v7a/*.so > app/src/main/jniLibs/armeabi-v7a/SHA256SUMS.txt
+          cat app/src/main/jniLibs/armeabi-v7a/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-armeabi-v7a-api24
+          path: app/src/main/jniLibs/armeabi-v7a/

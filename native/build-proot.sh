@@ -13,7 +13,7 @@ PROOT_VERSION="${PROOT_VERSION:-5.1.107.95}"
 PROOT_SHA256="${PROOT_SHA256:-f76716a9531c25be6f0bf7eb21003f0ebec3f832085a7fc233c3f475e75e4bf5}"
 TALLOC_VERSION="${TALLOC_VERSION:-2.4.3}"
 TALLOC_SHA256="${TALLOC_SHA256:-dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd}"
-API=28
+API="${ANDROID_API:-24}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$here/.work"
@@ -27,7 +27,7 @@ fi
 [[ -d "$ndk" ]] || { echo "Android NDK not found; set ANDROID_NDK_HOME" >&2; exit 1; }
 tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
-if (($#)); then abis=("$@"); else abis=(arm64-v8a armeabi-v7a x86_64); fi
+if (($#)); then abis=("$@"); else abis=(armeabi-v7a); fi
 
 # fetch <file> <sha256> <url>...: download with fallbacks and verify
 fetch() {
