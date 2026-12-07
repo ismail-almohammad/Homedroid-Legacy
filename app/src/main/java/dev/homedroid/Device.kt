@@ -47,14 +47,25 @@ class Device(ctx: Context) {
     val hot get() = batteryTempC >= 45f
 
     companion object {
-        fun localIps(): List<String> = try {
-            NetworkInterface.getNetworkInterfaces().toList()
-                .filter { it.isUp && !it.isLoopback }
-                .flatMap { it.inetAddresses.toList() }
-                .filterIsInstance<Inet4Address>()
-                .mapNotNull { it.hostAddress }
-        } catch (_: Exception) {
-            emptyList()
+        @Volatile private var cachedIps: List<String> = emptyList()
+        @Volatile private var cachedIpsAt = 0L
+
+        fun localIps(): List<String> {
+            val now = SystemClock.elapsedRealtime()
+            val cur = cachedIps
+            if (cur.isNotEmpty() && now - cachedIpsAt < 5_000L) return cur
+            val fresh = try {
+                NetworkInterface.getNetworkInterfaces().toList()
+                    .filter { it.isUp && !it.isLoopback }
+                    .flatMap { it.inetAddresses.toList() }
+                    .filterIsInstance<Inet4Address>()
+                    .mapNotNull { it.hostAddress }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            cachedIps = fresh
+            cachedIpsAt = now
+            return fresh
         }
     }
 }

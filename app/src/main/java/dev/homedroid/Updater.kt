@@ -39,9 +39,21 @@ object Updater {
     @Volatile private var latest: JSONObject? = null
     @Volatile private var checkedAt = 0L
     @Volatile private var checkError: String? = null
+    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun json(ctx: Context, refresh: Boolean): JSONObject {
-        if (refresh || System.currentTimeMillis() - checkedAt > CHECK_EVERY_MS) check(ctx)
+        val stale = System.currentTimeMillis() - checkedAt > CHECK_EVERY_MS
+        if (refresh) {
+            if (checking.compareAndSet(false, true)) {
+                try { check(ctx) } finally { checking.set(false) }
+            }
+        } else if (stale && checking.compareAndSet(false, true)) {
+            // Never block an HTTP worker thread (or portal load) waiting on GitHub HTTPS!
+            val appCtx = ctx.applicationContext
+            Thread({
+                try { check(appCtx) } finally { checking.set(false) }
+            }, "updater-check").apply { isDaemon = true; start() }
+        }
         // Dismissing Android's prompt doesn't always report back; don't wait on it forever.
         if (state == "confirm" && System.currentTimeMillis() - confirmSince > 10 * 60_000L) state = "idle"
         val current = installed(ctx)

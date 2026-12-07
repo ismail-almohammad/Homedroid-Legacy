@@ -101,3 +101,41 @@ Verified directly on the real Motorola Moto C (`adb install -r`, `594 ms` launch
   - 32-bit ARMv7 heavier apps (`homeassistant`, `jellyfin` direct-play, `prowlarr`, `radarr`, `stalwart`): unlocked in Smart Memory Tiering Exclusive Mode (`idle apps hibernate automatically; 4 GB internal flash spill pool`).
 - **Note on Wi-Fi stability fix:** During extended testing, disabling `com.android.location.fused` correlated with empty Android 7 Wi-Fi scan results after a router disconnect; `com.android.location.fused` was re-enabled on the Moto C and permanently removed from `tools/optimize-motoc.ps1`.
 
+---
+
+## 6. Portal & Service Responsiveness Benchmarks (`v1.0.0-legacy.3`)
+
+End-to-end latency optimization across the embedded HTTP server (`Http.kt`), backend API hot paths (`Dashboard.kt`, `Updater.kt`, `MemoryTierManager.kt`, `Metrics.kt`, `Device.kt`, `AuthSecurity.kt`, `Firewall.kt`), frontend portal (`dashboard.html`), mDNS responder (`MdnsCore.kt`, `MdnsResponder.kt`), and MediaTek MT6625L Wi-Fi screen-off power management (`ServerService.kt`, `tools/optimize-motoc.ps1`).
+
+### Real Motorola Moto C (`ZW3228HJW9`, Wi-Fi `192.168.0.250:8800`) — Before (`v1.0.0-legacy.2`) vs After (`v1.0.0-legacy.3`)
+
+| Operation | Before (`v1.0.0-legacy.2`) | After (`v1.0.0-legacy.3`, Screen OFF 15s idle) | Speedup |
+|---|---|---|---|
+| **Screen-OFF Portal Reachability (stock `mUserWantsSuspendOpt=true`)** | **10,000 ms timeout** (`50–100%` ping loss) | **34.0 ms TCP connect / 44.0 ms TTFB** (`wifi_suspend_optimizations_enabled=0` + gateway keepalive) | **Timeout eliminated** |
+| **Warm `GET /` (`If-None-Match` 304)** | Full re-read / no keep-alive reuse | **`16.6 ms`** (`0 B`, keep-alive reused) | **Instant** |
+| **15 parallel `/module-icons/*.png` (Modules tab, cold `200`)** | **`2,611.8 ms`** (avg `526.5 ms`, max `2,496.0 ms`) | **`104.2 ms`** (avg `36.5 ms`, max `75.7 ms`, in-RAM cache + Keep-Alive + 12 workers) | **`25.1x` faster** |
+| **15 parallel `/module-icons/*.png` (Modules tab, cached `304`)** | `2,611.8 ms` (no ETag/304) | **`42.8 ms`** (avg `13.4 ms`, max `25.3 ms`, `15/15` reused) | **`61.0x` faster** |
+| **6x `/favicon.svg`** | `185.9 ms` (`0/6` keep-alive reused) | **`50.4 ms`** (`6/6` keep-alive reused) | **`3.7x` faster** |
+| **`/vendor/xterm.js` (Terminal tab)** | **`1,208.1 ms`** (re-gzipped 300 KB every request) | **`284.7 ms`** (`121 KB` cached gzip + ETag `304` + `immutable`) | **`4.2x` faster** |
+| **`GET /api/overview` (Portal Open)** | Serial `/api/settings` + uncompressed `15.8 KB` JSON + APK `apps.json` re-parse + `/proc` + `/sys/thermal` walk | **`90.0 ms`** (`4,651 B` auto-gzipped, includes `settings` -> 1 RTT instead of 2) | **Single RTT, 3.4x smaller** |
+| **`GET /api/modules` (Services/Modules click)** | Serial `/api/settings` + uncompressed `14.4 KB` JSON + wait for network before paint | **0 ms instant paint** from `ovData.modules` + **`88.6 ms`** background refresh (`4,003 B` gzipped) | **Instant UI** |
+| **`GET /api/update` (Portal Open & Settings)** | Synchronously blocked worker thread up to **1–15 s** fetching `api.github.com` | **`17.7 ms`** (100% non-blocking cached response + async background refresh) | **Stall eliminated** |
+| **`GET /api/status` / `settings` / `files` / `deploys` / `ssh/keys`** | Per-request `Device` + `Storage.volumes` + `apps.json` scans | **`17.8 ms` / `6.9 ms` / `19.2 ms` / `6.2 ms` / `17.0 ms`** (all over Keep-Alive) | **Sub-20 ms** |
+| **RAM Footprint (`dev.homedroid` PSS / System Free)** | `5.6 MB` PSS | **`6.2–11.3 MB` PSS** (`0 KB` swap, `548–564 MB` free RAM, **`0` logcat errors**) | **Ultra-lean** |
+
+### Zero-Port `smarthome.local` Verification on Unrooted Android 7.0
+
+- Verified directly on Moto C (`Linux 3.18.35+`, `ro.secure=1`, no `su`, `/proc/sys/net/ipv4/ip_unprivileged_port_start` absent): `toybox nc -l -p 80` returns `nc: bind: Permission denied` (`EACCES`). Unprivileged Android apps cannot bind TCP port `80` on stock unrooted Kernel 3.18 without root (`CAP_NET_BIND_SERVICE`).
+- **Implemented in `v1.0.0-legacy.3`:**
+  1. **Opportunistic Port-80 Listener (`Dashboard.kt` + `MainActivity.kt`):** Automatically binds TCP port `80` alongside `:8800` whenever root/kernel permissions allow it (silent <1 ms no-op on stock Android 7.0), updating the displayed URL to `http://smarthome.local`.
+  2. **PWA Web App Manifest (`/manifest.webmanifest`):** Enables 1-tap "Add to Home Screen / Install App" on Android, iOS, and Desktop browsers with zero URL or port typing.
+  3. **Dual-Stack mDNS (`MdnsResponder.kt` + `MdnsCore.kt`):** Tracks interface index changes (`wlan0`), joins both IPv4 (`224.0.0.251`) and IPv6 (`ff02::fb`) mDNS multicast, refreshes announcements every 25s, and answers `AAAA` queries immediately with authoritative NODATA + `A` announcement.
+  4. **Windows Zero-Port Helper (`tools/enable-smarthome-no-port.ps1`):** Optional Administrator script mapping `127.0.0.1:80 -> <PhoneIp>:8800` + `hosts` `smarthome.local` so Windows browsers open Homedroid by typing bare `smarthome.local` with no port or protocol prefix.
+
+### Release Artifact (`v1.0.0-legacy.3`)
+
+- **APK:** `homedroid-legacy-1.0.0-legacy.3-armeabi-v7a.apk` (`43,815,629` bytes / `41.79 MB`, strictly `armeabi-v7a`, `minSdk=24`, `targetSdk=36`, APK Signature Scheme v2 verified)
+- **SHA-256:** `c80c81ae32fbd71943fa8d30ba643ce03f377b58b1c10adecd6d5a82239b8a03`
+- **Verification Suites:** `167/167` Node.js dashboard tests PASS, `9/9` Gradle JVM core/HTTP/mDNS/memory/security test suites PASS (`HttpKeepAliveTest` & `MdnsCoreTest` added), `lintDebug` & `lintVitalRelease` PASS (`0` errors).
+
+

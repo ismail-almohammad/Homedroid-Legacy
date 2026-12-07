@@ -29,15 +29,41 @@ object Metrics {
     private var cpu = 0.0
     private var rx = 0L
     private var tx = 0L
+    private var lastTemp: Double? = null
+    private var lastThermal = "unknown"
+    private var lastSampleAt = 0L
+
+    /** Discover CPU thermal sensor sysfs paths once (types never change at runtime). */
+    private val cpuThermalSensors: List<Pair<String, File>> by lazy {
+        File("/sys/class/thermal").listFiles().orEmpty()
+            .filter { it.name.startsWith("thermal_zone") }
+            .mapNotNull { z ->
+                try {
+                    val type = File(z, "type").readText()
+                    if (!ThermalCore.isCpuSensor(type)) null else type to File(z, "temp")
+                } catch (_: Exception) {
+                    null
+                }
+            }
+    }
 
     @Synchronized
     fun sample(ctx: Context): JSONObject {
         val now = SystemClock.elapsedRealtime()
+        // Coalesce rapid/concurrent dashboard & widget polls within 1.5s to avoid re-scanning /proc & sysfs.
+        if (lastSampleAt != 0L && now - lastSampleAt < 1500L) {
+            return JSONObject()
+                .put("cpu", Math.round(cpu * 10) / 10.0)
+                .put("cores", cores)
+                .put("rxBps", rx)
+                .put("txBps", tx)
+                .put("cpuTemp", lastTemp ?: JSONObject.NULL)
+                .put("thermal", lastThermal)
+        }
         val ticks = cpuTicks()
         val rxTotal = TrafficStats.getTotalRxBytes()
         val txTotal = TrafficStats.getTotalTxBytes()
         val dt = now - lastAt
-        // Several browsers polling at once: keep the last rates rather than divide tiny deltas.
         if (lastAt != 0L && dt >= 1000) {
             cpu = ((ticks - lastCpu).coerceAtLeast(0) * 1000.0 / clockTicks / dt / cores * 100).coerceIn(0.0, 100.0)
             rx = if (rxTotal >= lastRx) (rxTotal - lastRx) * 1000 / dt else 0
@@ -49,13 +75,16 @@ object Metrics {
             lastRx = rxTotal
             lastTx = txTotal
         }
+        lastTemp = cpuTempC()
+        lastThermal = thermalStatus(ctx)
+        lastSampleAt = now
         return JSONObject()
             .put("cpu", Math.round(cpu * 10) / 10.0)
             .put("cores", cores)
             .put("rxBps", rx)
             .put("txBps", tx)
-            .put("cpuTemp", cpuTempC() ?: JSONObject.NULL)
-            .put("thermal", thermalStatus(ctx))
+            .put("cpuTemp", lastTemp ?: JSONObject.NULL)
+            .put("thermal", lastThermal)
     }
 
     /**
@@ -79,18 +108,13 @@ object Metrics {
     }
 
     /** The hottest CPU sensor, on phones that let apps read them; null otherwise. */
-    private fun cpuTempC(): Double? {
-        val zones = File("/sys/class/thermal").listFiles().orEmpty().filter { it.name.startsWith("thermal_zone") }
-        return ThermalCore.hottest(zones.mapNotNull { z ->
-            try {
-                val type = File(z, "type").readText()
-                if (!ThermalCore.isCpuSensor(type)) return@mapNotNull null
-                type to File(z, "temp").readText()
-            } catch (_: Exception) {
-                null
-            }
-        })
-    }
+    private fun cpuTempC(): Double? = ThermalCore.hottest(cpuThermalSensors.mapNotNull { (type, tempFile) ->
+        try {
+            type to tempFile.readText()
+        } catch (_: Exception) {
+            null
+        }
+    })
 
     // The thermal status API arrived in Android 10; Android 9 reports "unknown".
     private fun thermalStatus(ctx: Context) = if (Build.VERSION.SDK_INT < 29) "unknown" else when (ctx.getSystemService(PowerManager::class.java).currentThermalStatus) {

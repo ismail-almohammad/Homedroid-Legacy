@@ -197,7 +197,7 @@ object LegacyProfileCore {
     }
 
     fun httpMaxThreads(defaultThreads: Int, lowRam: Boolean): Int =
-        if (lowRam) minOf(defaultThreads, 10) else defaultThreads
+        if (lowRam) minOf(defaultThreads, 12) else defaultThreads
 
     fun logRingCapacity(lowRam: Boolean): Int = if (lowRam) 80 else 200
 }

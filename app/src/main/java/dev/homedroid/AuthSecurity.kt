@@ -39,10 +39,11 @@ class AuthSecurity(
     }
 
     @Synchronized fun session(token: String?): Boolean {
-        if (token == null || !Regex("[0-9a-f]{64}").matches(token)) return false
+        if (token == null || !TOKEN_RE.matches(token)) return false
         val key = hash(token)
+        val now = clock()
         val expires = sessions.optLong(key)
-        if (expires > clock() && expires <= clock() + SESSION_MS) return true
+        if (expires > now && expires <= now + SESSION_MS) return true
         if (sessions.has(key)) { sessions.remove(key); persist(state.toString()) }
         return false
     }
@@ -70,7 +71,18 @@ class AuthSecurity(
         const val ACCOUNT_LIMIT = 50
         const val COOLDOWN = 15 * 60_000L
         const val SESSION_MS = 24 * 3600_000L
-        private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        private val TOKEN_RE = Regex("[0-9a-f]{64}")
+        private val HEX = "0123456789abcdef".toCharArray()
+        private fun toHex(bytes: ByteArray): String {
+            val out = CharArray(bytes.size * 2)
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xFF
+                out[i * 2] = HEX[v ushr 4]
+                out[i * 2 + 1] = HEX[v and 0x0F]
+            }
+            return String(out)
+        }
+        private fun hash(s: String) = toHex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
 
         fun bearer(headers: Map<String, String>): String? {
             val value = headers["authorization"] ?: return null

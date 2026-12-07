@@ -72,7 +72,7 @@ object MdnsCore {
             val qclass = qclassRaw and 0x7FFF
             val unicast = (qclassRaw and QCLASS_UNICAST) != 0
             if (name.equals(fqdn, ignoreCase = true) &&
-                (qtype == TYPE_A || qtype == TYPE_ANY) &&
+                (qtype == TYPE_A || qtype == TYPE_AAAA || qtype == TYPE_ANY) &&
                 (qclass == CLASS_IN || qclass == TYPE_ANY)
             ) {
                 return QueryMatch(txId = txId, unicast = unicast, qtype = qtype)
@@ -113,6 +113,21 @@ object MdnsCore {
     /** RFC 6762 §10.1 goodbye packet (TTL=0) to clear caches cleanly on shutdown. */
     fun buildGoodbye(fqdn: String, ipv4: ByteArray): ByteArray =
         buildAResponse(fqdn, ipv4, ttlSeconds = 0, txId = 0, cacheFlush = true)
+
+    /**
+     * Authoritative NODATA response for IPv6 (AAAA) queries so dual-stack Windows/macOS/Android
+     * clients do not wait 5 seconds for an IPv6 timeout before connecting over IPv4.
+     */
+    fun buildNoDataResponse(txId: Int = 0): ByteArray {
+        val out = ByteArrayOutputStream(12)
+        writeU16(out, txId and 0xFFFF)
+        writeU16(out, 0x8400) // QR=1, AA=1, RCODE=NOERROR
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        writeU16(out, 0)
+        return out.toByteArray()
+    }
 
     private fun decodeName(buf: ByteArray, length: Int, start: Int): Pair<String, Int>? {
         val sb = StringBuilder()

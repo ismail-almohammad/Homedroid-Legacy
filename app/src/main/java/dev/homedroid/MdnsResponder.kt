@@ -72,6 +72,7 @@ class MdnsResponder(private val ctx: Context) {
         val groupAddr = InetSocketAddress(group, MdnsCore.MDNS_PORT)
         val buf = ByteArray(1500)
         var currentIfName: String? = null
+        var currentIfIndex = -1
         var lastAnnounceMs = 0L
 
         while (running) {
@@ -85,13 +86,14 @@ class MdnsResponder(private val ctx: Context) {
             if (lan == null) {
                 closeSocket()
                 currentIfName = null
+                currentIfIndex = -1
                 lastIp = null
                 sleepQuietly(3000)
                 continue
             }
             val (nif, ipv4) = lan
             val ipChanged = lastIp == null || !lastIp!!.contentEquals(ipv4)
-            val ifChanged = currentIfName != nif.name || socket == null || socket?.isClosed == true
+            val ifChanged = currentIfName != nif.name || currentIfIndex != nif.index || socket == null || socket?.isClosed == true
 
             if (ifChanged) {
                 closeSocket()
@@ -103,6 +105,12 @@ class MdnsResponder(private val ctx: Context) {
                         soTimeout = 4000
                         networkInterface = nif
                         joinGroup(groupAddr, nif)
+                        // Also join IPv6 mDNS multicast (ff02::fb) so dual-stack LAN clients querying
+                        // over IPv6 receive our IPv4 A record immediately.
+                        runCatching {
+                            val group6 = InetSocketAddress(InetAddress.getByName("ff02::fb"), MdnsCore.MDNS_PORT)
+                            joinGroup(group6, nif)
+                        }
                     }
                 } catch (_: Exception) {
                     sleepQuietly(5000)
@@ -110,6 +118,7 @@ class MdnsResponder(private val ctx: Context) {
                 }
                 socket = s
                 currentIfName = nif.name
+                currentIfIndex = nif.index
             }
 
             if (ipChanged || ifChanged) {
@@ -120,8 +129,8 @@ class MdnsResponder(private val ctx: Context) {
                 lastAnnounceMs = System.currentTimeMillis()
                 sleepQuietly(1000)
                 if (running) announce(s, group, fqdn, ipv4)
-            } else if (System.currentTimeMillis() - lastAnnounceMs >= 60_000L) {
-                // Periodic refresh every 60s (half of 120s TTL) keeps Windows/macOS/iOS caches warm.
+            } else if (System.currentTimeMillis() - lastAnnounceMs >= 25_000L) {
+                // Periodic refresh every 25s keeps Windows/macOS/iOS mDNS caches warm without traffic overhead.
                 socket?.let { announce(it, group, fqdn, ipv4) }
                 lastAnnounceMs = System.currentTimeMillis()
             }
@@ -136,6 +145,7 @@ class MdnsResponder(private val ctx: Context) {
                 if (!running) break
                 closeSocket()
                 currentIfName = null
+                currentIfIndex = -1
                 sleepQuietly(2000)
                 continue
             }
@@ -143,6 +153,17 @@ class MdnsResponder(private val ctx: Context) {
             val match = MdnsCore.matchQuery(pkt.data, pkt.length, fqdn) ?: continue
             val liveIp = findLanInterface()?.second ?: ipv4
             lastIp = liveIp
+            if (match.qtype == MdnsCore.TYPE_AAAA) {
+                // Answer AAAA queries immediately (NODATA + IPv4 A) so dual-stack browsers never wait 5s.
+                if (match.unicast || pkt.port != MdnsCore.MDNS_PORT) {
+                    runCatching {
+                        val noData = MdnsCore.buildNoDataResponse(match.txId)
+                        s.send(DatagramPacket(noData, noData.size, pkt.address, pkt.port))
+                    }
+                }
+                announce(s, group, fqdn, liveIp)
+                continue
+            }
             // Always send standard multicast reply on 224.0.0.251:5353.
             announce(s, group, fqdn, liveIp)
             // Also reply unicast when QU bit is set or query came from a non-5353 port (Windows/legacy resolvers).

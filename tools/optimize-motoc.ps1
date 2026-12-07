@@ -227,6 +227,7 @@ settings delete secure enabled_accessibility_services >/dev/null 2>&1 || true
 settings put secure accessibility_enabled 0
 settings put secure location_mode 0
 settings put global wifi_sleep_policy 2
+settings put global wifi_suspend_optimizations_enabled 0
 settings put global wifi_scan_always_enabled 0
 settings put global ble_scan_always_enabled 0
 settings put global wifi_networks_available_notification_on 0

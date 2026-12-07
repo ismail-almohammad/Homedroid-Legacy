@@ -58,6 +58,24 @@ class MdnsCoreTest {
         assertFalse((clsHi and 0x80) != 0)
     }
 
+    @Test
+    fun matchQueryHandlesAaaaAndBuildsImmediateNoDataResponse() {
+        val pkt = buildQuery("smarthome.local", MdnsCore.TYPE_AAAA, MdnsCore.CLASS_IN, txId = 0x5678)
+        val m = MdnsCore.matchQuery(pkt, pkt.size, "smarthome.local")
+        assertNotNull(m)
+        assertEquals(MdnsCore.TYPE_AAAA, m!!.qtype)
+        assertEquals(0x5678, m.txId)
+
+        val nodata = MdnsCore.buildNoDataResponse(txId = 0x5678)
+        assertEquals(12, nodata.size)
+        assertEquals(0x56.toByte(), nodata[0])
+        assertEquals(0x78.toByte(), nodata[1])
+        assertEquals(0x84.toByte(), nodata[2]) // QR=1, AA=1
+        assertEquals(0x00.toByte(), nodata[3]) // NOERROR
+        assertEquals(0x00.toByte(), nodata[6])
+        assertEquals(0x00.toByte(), nodata[7]) // ANCOUNT=0
+    }
+
     private fun buildQuery(fqdn: String, qtype: Int, qclass: Int, txId: Int = 0): ByteArray {
         val out = ByteArrayOutputStream()
         out.write((txId ushr 8) and 0xFF); out.write(txId and 0xFF)

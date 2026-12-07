@@ -23,6 +23,9 @@ class Cidr(val addr: ByteArray, val prefix: Int) {
 object FirewallCore {
     val SCOPES = setOf("dashboard", "web", "all")
     const val MAX_RULES = 200
+    private val V4_PART_RE = Regex("0|[1-9][0-9]{0,2}")
+    private val V6_GROUP_RE = Regex("[0-9a-fA-F]{1,4}")
+    private val PREFIX_RE = Regex("[0-9]{1,3}")
     private val LOOPBACK = listOf(parseCidr("127.0.0.0/8")!!, parseCidr("::1")!!)
 
     /** An IPv4 or IPv6 literal (zone and brackets allowed); IPv4-mapped IPv6 comes back as IPv4. */
@@ -40,7 +43,7 @@ object FirewallCore {
         return ByteArray(4) { i ->
             val p = parts[i]
             // Leading zeros are ambiguous (some tools read them as octal), so refuse them.
-            if (!Regex("0|[1-9][0-9]{0,2}").matches(p) || p.toInt() > 255) return null
+            if (!V4_PART_RE.matches(p) || p.toInt() > 255) return null
             p.toInt().toByte()
         }
     }
@@ -57,7 +60,7 @@ object FirewallCore {
                     val v4 = parseV4(g) ?: return null
                     listOf((v4[0].toInt() and 0xff) shl 8 or (v4[1].toInt() and 0xff), (v4[2].toInt() and 0xff) shl 8 or (v4[3].toInt() and 0xff))
                 } else {
-                    if (!Regex("[0-9a-fA-F]{1,4}").matches(g)) return null
+                    if (!V6_GROUP_RE.matches(g)) return null
                     listOf(g.toInt(16))
                 }
             }
@@ -80,7 +83,7 @@ object FirewallCore {
         var prefix = bits
         if ('/' in s) {
             val p = s.substringAfter('/')
-            if (!Regex("[0-9]{1,3}").matches(p)) return null
+            if (!PREFIX_RE.matches(p)) return null
             prefix = p.toInt()
             // "::ffff:10.0.0.0/104" was parsed as IPv4, so its prefix shrinks by the 96 mapped bits.
             if (ip.size == 4 && ':' in s.substringBefore('/')) prefix -= 96

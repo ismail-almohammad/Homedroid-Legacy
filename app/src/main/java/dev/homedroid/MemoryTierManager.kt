@@ -25,6 +25,8 @@ class MemoryTierManager(private val ctx: Context) {
     private val wakeProxies = ConcurrentHashMap<String, WakeListener>()
     private val evictions = AtomicInteger(0)
     private val wakes = AtomicInteger(0)
+    private val paths = Paths(ctx)
+    private val apps = Apps(ctx, paths)
     @Volatile private var cachedPoolUsedMb = 0L
     @Volatile private var lastPoolScanMs = 0L
 
@@ -65,8 +67,6 @@ class MemoryTierManager(private val ctx: Context) {
     fun hibernate(appId: String, restartServer: Boolean = true): Boolean {
         val cfg = Config(ctx)
         if (!cfg.smartMemoryTier) return false
-        val paths = Paths(ctx)
-        val apps = Apps(ctx, paths)
         val app = apps.catalog.firstOrNull { it.id == appId } ?: return false
         if (!apps.isInstalled(app) || cfg.isDisabled(app.id)) return false
         if (!hibernated.add(app.id)) return true
@@ -89,8 +89,6 @@ class MemoryTierManager(private val ctx: Context) {
      * first when memory is tight or when waking an exclusive heavy 32-bit app.
      */
     fun wake(appId: String): Boolean {
-        val paths = Paths(ctx)
-        val apps = Apps(ctx, paths)
         val app = apps.catalog.firstOrNull { it.id == appId } ?: return false
         stopWakeProxy(app.id)
         val wasHibernated = hibernated.remove(app.id)
@@ -144,8 +142,6 @@ class MemoryTierManager(private val ctx: Context) {
         hibernated.remove(appId)
         val cfg = Config(ctx)
         if (!cfg.smartMemoryTier || !LegacyProfileCore.isExclusiveHeavy32Bit(appId)) return
-        val paths = Paths(ctx)
-        val apps = Apps(ctx, paths)
         for (other in activeCatalogAppIds(apps, cfg)) {
             if (other != appId) {
                 hibernated.add(other)
@@ -164,8 +160,6 @@ class MemoryTierManager(private val ctx: Context) {
         if (!cfg.smartMemoryTier) return
         val dev = Device(ctx)
         val pressure = MemoryTierCore.classifyPressure(dev.ramFreeMb, dev.ramTotalMb)
-        val paths = Paths(ctx)
-        val apps = Apps(ctx, paths)
         val active = activeCatalogAppIds(apps, cfg)
         val now = System.currentTimeMillis()
         for (id in active) lastAccessMs.putIfAbsent(id, now)
@@ -236,13 +230,14 @@ class MemoryTierManager(private val ctx: Context) {
         return freedBytes shr 20
     }
 
-    fun statusJson(): JSONObject = buildStatusJson(
+    fun statusJson(dev: Device? = null): JSONObject = buildStatusJson(
         ctx = ctx,
         poolUsedMb = refreshPoolUsage(force = false),
         hibernatedList = hibernated.sorted(),
-        activeList = activeCatalogAppIds(Apps(ctx, Paths(ctx)), Config(ctx)).sorted(),
+        activeList = activeCatalogAppIds(apps, Config(ctx)).sorted(),
         evictionCount = evictions.get(),
         wakeCount = wakes.get(),
+        existingDevice = dev,
     )
 
     private fun activeCatalogAppIds(apps: Apps, cfg: Config): List<String> =
@@ -331,31 +326,25 @@ class MemoryTierManager(private val ctx: Context) {
     }
 
     companion object {
+        @Volatile private var cachedSdJson: JSONObject? = null
+        @Volatile private var cachedSdAtMs = 0L
+        private const val SD_CACHE_MS = 15_000L
+
         fun poolDir(ctx: Context): File = File(ctx.filesDir, "memory-tier")
 
         /** Stateless snapshot usable even before ServerService starts (e.g. MainActivity idle view). */
-        fun snapshotJson(ctx: Context): JSONObject {
+        fun snapshotJson(ctx: Context, dev: Device? = null): JSONObject {
             val dir = poolDir(ctx)
             val usedMb = runCatching {
                 if (!dir.isDirectory) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } shr 20
             }.getOrDefault(0L)
-            return buildStatusJson(ctx, usedMb, emptyList(), emptyList(), 0, 0)
+            return buildStatusJson(ctx, usedMb, emptyList(), emptyList(), 0, 0, dev)
         }
 
-        private fun buildStatusJson(
-            ctx: Context,
-            poolUsedMb: Long,
-            hibernatedList: List<String>,
-            activeList: List<String>,
-            evictionCount: Int,
-            wakeCount: Int,
-        ): JSONObject {
-            val cfg = Config(ctx)
-            val dev = Device(ctx)
-            val budgetMb = MemoryTierCore.effectiveBudgetMb(cfg.offloadPoolBudgetMb, dev.storageFreeMb, poolUsedMb)
-            val zramUsedMb = (dev.zramTotalMb - dev.zramFreeMb).coerceAtLeast(0L)
-            val pressure = MemoryTierCore.classifyPressure(dev.ramFreeMb, dev.ramTotalMb)
-
+        private fun externalSdJson(ctx: Context): JSONObject {
+            val now = System.currentTimeMillis()
+            val cached = cachedSdJson
+            if (cached != null && now - cachedSdAtMs < SD_CACHE_MS) return JSONObject(cached.toString())
             val sdVolumes = runCatching { Storage.volumes(ctx).filter { it.removable } }.getOrDefault(emptyList())
             val primarySd = sdVolumes.firstOrNull()
             val sdJson = JSONObject()
@@ -371,6 +360,26 @@ class MemoryTierManager(private val ctx: Context) {
                     .put("totalMb", (target?.totalSpace ?: 0L) shr 20)
                     .put("freeMb", (target?.usableSpace ?: 0L) shr 20)
             }
+            cachedSdJson = sdJson
+            cachedSdAtMs = now
+            return JSONObject(sdJson.toString())
+        }
+
+        private fun buildStatusJson(
+            ctx: Context,
+            poolUsedMb: Long,
+            hibernatedList: List<String>,
+            activeList: List<String>,
+            evictionCount: Int,
+            wakeCount: Int,
+            existingDevice: Device? = null,
+        ): JSONObject {
+            val cfg = Config(ctx)
+            val dev = existingDevice ?: Device(ctx)
+            val budgetMb = MemoryTierCore.effectiveBudgetMb(cfg.offloadPoolBudgetMb, dev.storageFreeMb, poolUsedMb)
+            val zramUsedMb = (dev.zramTotalMb - dev.zramFreeMb).coerceAtLeast(0L)
+            val pressure = MemoryTierCore.classifyPressure(dev.ramFreeMb, dev.ramTotalMb)
+            val sdJson = externalSdJson(ctx)
 
             return JSONObject()
                 .put("enabled", cfg.smartMemoryTier)

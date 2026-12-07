@@ -109,3 +109,23 @@ This document records all modifications made on top of upstream [sudiptacmd/home
     - **Demand-Activation / LRU Hibernation + `WakeProxy`:** Idle catalog apps (or colder LRU apps under RAM pressure) hibernate cleanly to `0 MB` physical RAM behind a `< 32 KB` TCP wake listener; on first incoming request, `WakeProxy` returns an instant 2-second auto-refreshing wake splash, releases the port, evicts colder LRU apps if needed, and wakes the requested app straight into full-speed physical RAM with zero ongoing proxy latency.
     - Unlocks 32-bit ARMv7 heavier modules (`homeassistant`, `prowlarr`, `radarr`, `stalwart`, `jellyfin` direct-play) in Exclusive Hot Mode (automatically hibernating idle apps before starting them).
   - **Tier 2 (External microSD Card — Bulk Data Only):** Strictly excluded from RAM offload/caches; dynamically detected and surfaced in both phone UI and Web Dashboard so larger future SD cards automatically expand user data/media library storage.
+
+---
+
+## 7. Portal & Network Latency Optimizations (`v1.0.0-legacy.3`)
+
+- **HTTP/1.1 Keep-Alive, Thread-Pool Fix & Auto-GZIP (`Http.kt`, `CompatCore.kt`):**
+  - Fixed `ThreadPoolExecutor` starvation (`corePoolSize = maxThreads` = 12 on low-RAM with `allowCoreThreadTimeOut(true)`, 30s idle timeout) so concurrent icon/API bursts never serialize behind 2 core threads.
+  - Implemented bounded HTTP/1.1 Keep-Alive (`20s` idle timeout, max 64 requests/socket, connection-cap headroom, strict `canReuseConnection` unread-body guard), `TCP_NODELAY`, single-write header+body combining for `<= 16 KB` responses, and automatic GZIP compression for compressible `200` JSON/text/JS/SVG responses `>= 512 B`.
+- **Zero-Wait Backend & Caching (`Dashboard.kt`, `Updater.kt`, `MemoryTierManager.kt`, `Metrics.kt`, `Device.kt`, `AuthSecurity.kt`, `Firewall.kt`):**
+  - Pre-warms Level-9 gzipped `dashboard.html` in a background thread on start; caches `PackageInfo`/ETag, `ociArch`, `/favicon.svg`, `/module-icons/*.png` (~45 KB), and `/vendor/*` (~215 KB) with `ETag` + `304 Not Modified` + `immutable` cache headers (skipping wasteful re-gzip of `.woff2`).
+  - Made automatic `Updater.check(refresh = false)` 100% non-blocking (instant cached return + async GitHub check).
+  - Embedded `"settings"` inside `GET /api/overview` to eliminate a separate serial `/api/settings` roundtrip on portal open.
+  - Cached `apps.json` catalog + 15s `Storage.volumes()` scan in `MemoryTierManager`, cached `/sys/class/thermal` zone handles + 1.5s `/proc` coalescing in `Metrics`, cached 5s `localIps()` in `Device`, and precompiled regexes + fast hex hashing in `AuthSecurity`/`Firewall`.
+- **Zero-Waterfall Frontend & PWA (`dashboard.html`, `Dashboard.kt`, `MainActivity.kt`):**
+  - Added 20s per-node `settingsCache`, 15s `filesRootsCache`, parallel settings sync, deduplicated Settings tab fetch, instant 0 ms cached paint when clicking Modules from Overview, `loading="lazy" decoding="async"` on module icons, and deferred background update pill check.
+  - Added `/manifest.webmanifest` PWA manifest + opportunistic TCP port `80` listener (auto-active when rooted or unprivileged port 80 is permitted; silent no-op on stock Kernel 3.18) and `tools/enable-smarthome-no-port.ps1` for zero-port Windows access.
+- **Screen-Off Wi-Fi & Dual-Stack mDNS (`ServerService.kt`, `MdnsCore.kt`, `MdnsResponder.kt`, `tools/optimize-motoc.ps1`):**
+  - Added `wifi_suspend_optimizations_enabled=0` to `tools/optimize-motoc.ps1` and a 3s bidirectional gateway ICMP keepalive (`InetAddress.isReachable(400)` with 1-byte UDP fallback) in `ServerService` for low-RAM devices to prevent MediaTek MT6625L deep 802.11 PSM blackouts.
+  - Fixed `MdnsResponder` interface-index tracking across Wi-Fi reconnects, joined IPv6 multicast `ff02::fb` alongside IPv4 `224.0.0.251`, shortened periodic refresh to 25s, and added immediate `TYPE_AAAA` NODATA + `A` reply.
+

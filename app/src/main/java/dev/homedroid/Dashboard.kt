@@ -27,6 +27,7 @@ class Dashboard(private val ctx: Context) {
     private val lowRam = Compat.isLowRamDevice(ctx)
     // Room for live views and downloads forwarded to other phones, which hold a thread each.
     private val http = Http(cfg.dashboardPort, threads = LegacyProfileCore.httpMaxThreads(32, lowRam), handler = ::handle)
+    @Volatile private var port80Http: Http? = null
     private val cluster = Cluster(ctx) { r, peer -> route(r, peer) }
     private val network = NetworkTools(ctx, paths)
     private val ai = Ai(ctx)
@@ -43,9 +44,25 @@ class Dashboard(private val ctx: Context) {
     private val uiPrefs = UiPrefs(java.io.File(paths.root, "ui-prefs.json"))
     private val directShare = DirectShare(lanNetworks = ::shareNetworks)
 
+    private val appPkgInfo by lazy { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
+    private val appEtag by lazy { "\"${appPkgInfo.lastUpdateTime}\"" }
+    private val appVersionName by lazy { appPkgInfo.versionName ?: "" }
+    private val ociArch by lazy { runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm") }
+    private val faviconSvg by lazy { ctx.assets.open("favicon.svg").use { it.readBytes() } }
+    private val assetCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
     fun start() {
         http.start()
+        // Opportunistic zero-port HTTP listener on TCP 80 (works automatically when rooted with
+        // CAP_NET_BIND_SERVICE or on kernels >= 4.11 with ip_unprivileged_port_start <= 80;
+        // fails fast and silently on stock unrooted Android 7.0 Kernel 3.18).
+        port80Http = runCatching {
+            Http(80, threads = 6, handler = ::handle).also { it.start() }
+        }.getOrNull()
+        port80Bound = port80Http != null
         phoneInstance = this
+        // Pre-warm gzipped dashboard HTML in the background so the very first visit is instant.
+        Thread({ runCatching { pageGzip } }, "dashboard-warm").apply { isDaemon = true; start() }
         ai.start()
         solver.start()
         routines.start()
@@ -63,6 +80,9 @@ class Dashboard(private val ctx: Context) {
 
     fun stop() {
         if (phoneInstance === this) phoneInstance = null
+        port80Bound = false
+        runCatching { port80Http?.stop() }
+        port80Http = null
         routines.stop()
         repeater.suspend()
         ddns.stop()
@@ -98,14 +118,20 @@ class Dashboard(private val ctx: Context) {
             "/share/app.js" -> return Response(200, shareScript, "text/javascript; charset=utf-8", DirectShare.PAGE_HEADERS)
         }
         if (r.method == "GET" && (r.path == "/" || r.path == "/index.html")) return page(r)
+        if (r.method == "GET" && r.path == "/manifest.webmanifest") {
+            val hdrs = mapOf("ETag" to appEtag, "Cache-Control" to "public, max-age=604800")
+            if (r.headers["if-none-match"] == appEtag) return Response(304, ByteArray(0), "application/manifest+json; charset=utf-8", hdrs)
+            return Response(200, MANIFEST_BYTES, "application/manifest+json; charset=utf-8", hdrs)
+        }
         if (r.method == "GET" && r.path == "/favicon.svg") {
-            val svg = ctx.assets.open("favicon.svg").use { it.readBytes() }
-            return Response(200, svg, "image/svg+xml", mapOf("Cache-Control" to "max-age=86400"))
+            val hdrs = mapOf("ETag" to appEtag, "Cache-Control" to "public, max-age=604800, immutable")
+            if (r.headers["if-none-match"] == appEtag) return Response(304, ByteArray(0), "image/svg+xml", hdrs)
+            return Response(200, faviconSvg, "image/svg+xml", hdrs)
         }
         if (r.method == "GET" && r.path.startsWith("/vendor/")) return vendor(r)
-        if (r.method == "GET" && r.path.startsWith("/guides/")) return pngAsset("guides", r.path.removePrefix("/guides/"))
+        if (r.method == "GET" && r.path.startsWith("/guides/")) return pngAsset(r, "guides", r.path.removePrefix("/guides/"))
         if (r.method == "GET" && r.path.startsWith("/module-icons/")) {
-            return pngAsset("module-icons", r.path.removePrefix("/module-icons/"))
+            return pngAsset(r, "module-icons", r.path.removePrefix("/module-icons/"))
         }
         if (r.path.startsWith("/desktop/v1/")) return DesktopLink.get(ctx).handle(r)
         // MCP clients use their own token, not a dashboard session.
@@ -166,7 +192,7 @@ class Dashboard(private val ctx: Context) {
      * is updated, so browsers usually get a 304 instead of the page.
      */
     private fun page(r: Request): Response {
-        val etag = "\"${ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime}\""
+        val etag = appEtag
         val headers = SECURITY_HEADERS + mapOf("ETag" to etag, "Cache-Control" to "no-cache", "Vary" to "Accept-Encoding")
         if (r.headers["if-none-match"] == etag) return Response(304, ByteArray(0), "text/html; charset=utf-8", headers)
         val gzip = r.headers["accept-encoding"].orEmpty().contains("gzip")
@@ -184,37 +210,51 @@ class Dashboard(private val ctx: Context) {
     private fun vendor(r: Request): Response {
         val name = r.path.removePrefix("/vendor/")
         if (name !in VENDOR) return Response.error(404, "not found")
-        val gz = if (lowRam) {
-            java.io.ByteArrayOutputStream().also { out ->
-                java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
-            }.toByteArray()
-        } else vendorCache.getOrPut(name) {
-            java.io.ByteArrayOutputStream().also { out ->
-                java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
-            }.toByteArray()
-        }
         val type = when { name.endsWith(".woff2") -> "font/woff2"; name.endsWith(".css") -> "text/css"; else -> "text/javascript" }
-        val headers = mapOf("Cache-Control" to "max-age=2592000, immutable", "Vary" to "Accept-Encoding")
-        return if (r.headers["accept-encoding"].orEmpty().contains("gzip")) Response(200, gz, type, headers + ("Content-Encoding" to "gzip"))
-        else Response(200, ctx.assets.open("vendor/$name").use { it.readBytes() }, type, headers)
+        val precompressed = name.endsWith(".woff2")
+        val baseHeaders = mapOf("ETag" to appEtag, "Cache-Control" to "public, max-age=2592000, immutable")
+        if (r.headers["if-none-match"] == appEtag) return Response(304, ByteArray(0), type, baseHeaders)
+        if (precompressed) {
+            val bytes = vendorCache.getOrPut(name) { ctx.assets.open("vendor/$name").use { it.readBytes() } }
+            return Response(200, bytes, type, baseHeaders)
+        }
+        val headers = baseHeaders + ("Vary" to "Accept-Encoding")
+        return if (r.headers["accept-encoding"].orEmpty().contains("gzip")) {
+            val gz = vendorCache.getOrPut("$name.gz") {
+                java.io.ByteArrayOutputStream().also { out ->
+                    java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("vendor/$name").use { it.copyTo(z) } }
+                }.toByteArray()
+            }
+            Response(200, gz, type, headers + ("Content-Encoding" to "gzip"))
+        } else {
+            Response(200, ctx.assets.open("vendor/$name").use { it.readBytes() }, type, headers)
+        }
     }
 
-    /** Bundled guide screenshots and module logos change only with the app. */
-    private fun pngAsset(directory: String, name: String): Response {
-        if (!Regex("[a-z0-9-]+\\.png").matches(name)) return Response.error(404, "not found")
-        val bytes = try {
-            ctx.assets.open("$directory/$name").use { it.readBytes() }
+    /** Bundled guide screenshots and module logos change only with the app; cached in RAM (~45 KB for icons). */
+    private fun pngAsset(r: Request, directory: String, name: String): Response {
+        if (!PNG_NAME_RE.matches(name)) return Response.error(404, "not found")
+        val headers = mapOf("ETag" to appEtag, "Cache-Control" to "public, max-age=604800, immutable")
+        if (r.headers["if-none-match"] == appEtag) return Response(304, ByteArray(0), "image/png", headers)
+        val key = "$directory/$name"
+        val bytes = assetCache[key] ?: try {
+            ctx.assets.open(key).use { it.readBytes() }.also { loaded ->
+                // Cache tiny module icons permanently; avoid caching large guide screenshots on 1 GB phones.
+                if (directory == "module-icons" || !lowRam) assetCache[key] = loaded
+            }
         } catch (_: java.io.IOException) {
             return Response.error(404, "not found")
         }
-        return Response(200, bytes, "image/png", mapOf("Cache-Control" to "max-age=86400"))
+        return Response(200, bytes, "image/png", headers)
     }
 
     private val sharePage by lazy { ctx.assets.open("direct-share.html").use { it.readBytes() } }
     private val shareScript by lazy { ctx.assets.open("direct-share.js").use { it.readBytes() } }
     private val pageGzip by lazy {
         java.io.ByteArrayOutputStream().also { out ->
-            java.util.zip.GZIPOutputStream(out).use { z -> ctx.assets.open("dashboard.html").use { it.copyTo(z) } }
+            object : java.util.zip.GZIPOutputStream(out) {
+                init { def.setLevel(java.util.zip.Deflater.BEST_COMPRESSION) }
+            }.use { z -> ctx.assets.open("dashboard.html").use { it.copyTo(z) } }
         }.toByteArray()
     }
 
@@ -242,9 +282,10 @@ class Dashboard(private val ctx: Context) {
             seg.firstOrNull() == "ui" && seg.getOrNull(1) == "prefs" -> uiPrefs.handle(r, seg.drop(2))
             r.method == "GET" && seg == listOf("status") -> Response.json(status())
             seg.firstOrNull() == "memory-tier" -> memoryTierRoute(r, seg.drop(1))
-            // Everything the overview shows, in one request instead of four.
+            // Everything the overview shows (plus settings to avoid an extra roundtrip), in one request.
             r.method == "GET" && seg == listOf("overview") -> Response.json(
-                JSONObject().put("status", status()).put("modules", modules()).put("deploys", deploysJson()).put("services", servicesJson())
+                JSONObject().put("status", status()).put("modules", modules()).put("deploys", deploysJson())
+                    .put("services", servicesJson()).put("settings", settings())
             )
             r.method == "GET" && seg == listOf("settings") -> Response.json(settings())
             r.method == "POST" && seg == listOf("settings") -> saveSettings(r)
@@ -348,10 +389,11 @@ class Dashboard(private val ctx: Context) {
             .put("storageTotalMb", d.storageTotalMb)
             .put("ips", jsonArray(d.ips))
             .put("mdns", MdnsCore.fqdn(cfg.mdnsHostname) ?: JSONObject.NULL)
-            .put("memoryTier", ServerService.memoryTier?.statusJson() ?: MemoryTierManager.snapshotJson(ctx))
+            .put("port80", port80Bound)
+            .put("memoryTier", ServerService.memoryTier?.statusJson(d) ?: MemoryTierManager.snapshotJson(ctx, d))
             .put("uptime", d.uptimeS)
             .put("running", ServerService.running)
-            .put("version", ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
+            .put("version", appVersionName)
             .put("metrics", Metrics.sample(ctx))
             .put("node", JSONObject().put("id", cluster.state.id).put("name", cluster.name))
     }
@@ -396,7 +438,6 @@ class Dashboard(private val ctx: Context) {
                 m.service,
             )
         })
-        val ociArch = runCatching { Oci.archFor(paths.libDir) }.getOrDefault("arm")
         val tierMgr = ServerService.memoryTier
         val catalog = jsonArray(apps.catalog.map { a ->
             val installed = apps.isInstalled(a)
@@ -993,6 +1034,10 @@ class Dashboard(private val ctx: Context) {
 
     companion object {
         @Volatile private var phoneInstance: Dashboard? = null
+        @Volatile var port80Bound: Boolean = false
+            private set
+
+        private val MANIFEST_BYTES = """{"name":"SmartHome · Homedroid","short_name":"SmartHome","start_url":"/","display":"standalone","background_color":"#101114","theme_color":"#101114","icons":[{"src":"/favicon.svg","sizes":"any","type":"image/svg+xml"}]}""".toByteArray()
 
         /** Issue a normal session only after our own HTTP listener has started. */
         fun sessionForPhone(): String? {
@@ -1020,6 +1065,7 @@ class Dashboard(private val ctx: Context) {
         }
 
         private const val COOKIE = "homedroid_session"
+        private val PNG_NAME_RE = Regex("[a-z0-9-]+\\.png")
         private val VENDOR = setOf("xterm.js", "xterm.css", "addon-fit.js", "JetBrainsMono-Regular.woff2")
 
         private val SECURITY_HEADERS = mapOf(

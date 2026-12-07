@@ -43,8 +43,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Reserve ten Android version codes per release (1.0.0 = 10000, legacy port = 10001+).
-        versionCode = 10002
-        versionName = "1.0.0-legacy.2"
+        versionCode = 10003
+        versionName = "1.0.0-legacy.3"
         testInstrumentationRunner = "dev.homedroid.CameraHardwareTest"
     }
 

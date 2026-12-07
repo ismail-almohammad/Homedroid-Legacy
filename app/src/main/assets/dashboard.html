@@ -6,6 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <title>Homedroid</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SmartHome">
 <script data-theme-init>/* Paint the saved theme before first render; the Appearance script applies everything else. */
 try {
   const d = document.documentElement; let p = {}; try { p = JSON.parse(localStorage.getItem('hd.prefs')) || {}; } catch (e) {}
@@ -2206,6 +2209,16 @@ const POLL = {overview: 5000, modules: 5000, deploys: 6000, files: 0, ssh: 10000
 const pageLoaders = {};
 function registerPage(id, loader, interval = 0) { pageLoaders[id] = loader; POLL[id] = interval; }
 let tab = 'overview', authed = false, pollTimer = 0, seq = 0, busyJob = false;
+let settingsCache = {node: Symbol(), data: null, at: 0};
+function cacheSettings(data, forNode = node) {
+  if (data) settingsCache = {node: forNode, data, at: Date.now()};
+  return data;
+}
+function getCachedSettings(maxAgeMs = 20000) {
+  return settingsCache.node === node && settingsCache.data && (Date.now() - settingsCache.at < maxAgeMs)
+    ? settingsCache.data : null;
+}
+function invalidateSettingsCache() { settingsCache = {node: Symbol(), data: null, at: 0}; }
 function route() {
   setSidebar(false);
   const [t, ...rest] = location.hash.slice(1).split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
@@ -2219,6 +2232,12 @@ function route() {
   if (tab === 'files') { files.root = rest[0] || files.root; files.path = rest.slice(1).join('/'); }
   closeMenu();
   document.title = ($('[data-view="' + tab + '"] h1')?.textContent || 'Overview') + ' · ' + dashTitle(); markDock();
+  // Paint cached modules instantly when switching to Modules so clicking feels zero-latency
+  // while fresh data loads in the background.
+  if (tab === 'modules') {
+    if (!modules && ovData?.modules) modules = ovData.modules;
+    if (modules) { renderJob(modules.job, $('#jobBox')); drawModuleList(); }
+  }
   refresh();
 }
 addEventListener('hashchange', route);
@@ -2226,25 +2245,48 @@ addEventListener('hashchange', route);
 async function refresh() {
   clearTimeout(pollTimer);
   if (!authed) return;
-  const my = ++seq;
+  const my = ++seq, targetNode = node;
   $('#refreshState').textContent = 'Refreshing…';
   try {
     if (tab === 'cluster') await renderCluster();
     else if (tab === 'cameras') await renderWall();
     else if (tab === 'ai') await renderAi();
-    else {
-      const settings = await api('settings');
+    else if (tab === 'overview') {
+      await renderOverview();
+    } else if (tab === 'settings') {
+      const settings = cacheSettings(await api('settings'), targetNode);
       if (my !== seq || !authed) return;
       if (!syncCameraNavigation(settings)) return;
-      if (pageLoaders[tab]) await pageLoaders[tab]();
-      else if (tab === 'camera') await renderCamera();
-      else if (tab === 'wol') await renderWol();
-      else if (tab === 'settings') await renderSettings();
-      else if (tab === 'overview') await renderOverview();
-      else if (tab === 'modules') await renderModules();
-      else if (tab === 'deploys') await renderDeploys();
-      else if (tab === 'files') await renderFiles();
-      else await renderSsh();
+      await renderSettings(settings);
+    } else {
+      const cached = getCachedSettings();
+      const loadTab = () => {
+        if (pageLoaders[tab]) return pageLoaders[tab]();
+        if (tab === 'camera') return renderCamera();
+        if (tab === 'wol') return renderWol();
+        if (tab === 'modules') return renderModules();
+        if (tab === 'deploys') return renderDeploys();
+        if (tab === 'files') return renderFiles();
+        return renderSsh();
+      };
+      if (cached) {
+        if (!syncCameraNavigation(cached)) return;
+        await loadTab();
+      } else if (tab === 'camera' || tab === 'wol') {
+        const settings = cacheSettings(await api('settings'), targetNode);
+        if (my !== seq || !authed) return;
+        if (!syncCameraNavigation(settings)) return;
+        await loadTab();
+      } else {
+        // Run settings sync in parallel with the tab's own API call instead of blocking it serially.
+        const settingsReq = api('settings').then(s => {
+          if (my === seq && authed && targetNode === node) {
+            cacheSettings(s, targetNode);
+            syncCameraNavigation(s);
+          }
+        }).catch(() => {});
+        await Promise.all([loadTab(), settingsReq]);
+      }
     }
     if (my === seq) noteNodeError(null);
   } catch (e) { if (my === seq) noteNodeError(e); /* polling stays quiet otherwise; actions report their own errors */ }
@@ -2257,7 +2299,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) clear
 
 function showLogin() {
   setSidebar(false, false);
-  stopListening(); settingsLoaded = false; modCheckedNode = Symbol();
+  stopListening(); settingsLoaded = false; modCheckedNode = Symbol(); ovData = null;
+  invalidateSettingsCache(); invalidateFilesRootsCache();
   ['#currentPassword', '#newPassword', '#confirmPassword'].forEach(id => $(id).value = '');
   authed = false; clearTimeout(pollTimer);
   $('#appView').classList.add('hidden'); $('#loginView').classList.remove('hidden');
@@ -2265,7 +2308,8 @@ function showLogin() {
 }
 function showApp() {
   authed = true;
-  api('update', {local: true}).then(showUpdatePill).catch(() => {});
+  // Defer background release check so initial portal load gets full CPU and Wi-Fi bandwidth.
+  setTimeout(() => { if (authed) api('update', {local: true}).then(showUpdatePill).catch(() => {}); }, 1500);
   syncPrefs();
   $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden');
   // A phone remembered from last time may have left the cluster: check before showing it.
@@ -2372,7 +2416,7 @@ function renderModAppsActsMarkup(m) {
 function moduleAvatar(id) {
   if (MODULE_LOGOS.has(id)) {
     const style = id === 'homeassistant' ? 'module-logo-bare' : 'module-logo';
-    return `<span class="avatar module-avatar ${style}" aria-hidden="true"><img src="/module-icons/${id}.png" alt="" width="28" height="28"></span>`;
+    return `<span class="avatar module-avatar ${style}" aria-hidden="true"><img src="/module-icons/${id}.png" alt="" width="28" height="28" loading="lazy" decoding="async"></span>`;
   }
   return `<span class="avatar module-avatar" aria-hidden="true">${icon(MODULE_GLYPHS.get(id) || 'modules')}</span>`;
 }
@@ -2814,6 +2858,7 @@ async function toggleMod(b) {
     if (r.value) body.token = r.value;
   }
   b.setAttribute('aria-checked', on); b.disabled = true;
+  if (typeof invalidateSettingsCache === 'function') invalidateSettingsCache();
   run(api(`modules/${x.id}/${on ? 'enable' : 'disable'}`, {method: 'POST', body}), `Turning ${on ? 'on' : 'off'} ${x.name}`);
 }
 
@@ -3376,10 +3421,22 @@ function goFiles(root, path) { location.hash = ['files', root, ...(path ? path.s
 
 /** Online phones other than this one's view: this phone first. */
 const clusterPhones = () => [{id: null, name: cluster?.self.name || 'This phone'}, ...(cluster?.members || []).filter(m => m.online)];
+let filesRootsCache = {node: Symbol(), key: '', roots: null, more: null, at: 0};
+function invalidateFilesRootsCache() { filesRootsCache = {node: Symbol(), key: '', roots: null, more: null, at: 0}; }
 async function renderFiles() {
   // In a cluster, every phone's locations are offered, grouped by phone.
-  const others = (cluster?.members.length ? clusterPhones() : []).filter(p => p.id !== node);
-  const [roots, ...more] = await Promise.all([api('files'), ...others.map(p => api('files', {at: p.id}).catch(() => []))]);
+  const targetNode = node;
+  const others = (cluster?.members.length ? clusterPhones() : []).filter(p => p.id !== targetNode);
+  const cacheKey = others.map(p => p.id || '').join(',');
+  let roots, more;
+  if (filesRootsCache.node === targetNode && filesRootsCache.key === cacheKey && filesRootsCache.roots
+      && Date.now() - filesRootsCache.at < 15000 && (!files.root || filesRootsCache.roots.some(r => r.id === files.root))) {
+    roots = filesRootsCache.roots;
+    more = filesRootsCache.more;
+  } else {
+    [roots, ...more] = await Promise.all([api('files'), ...others.map(p => api('files', {at: p.id}).catch(() => []))]);
+    filesRootsCache = {node: targetNode, key: cacheKey, roots, more, at: Date.now()};
+  }
   if (!roots.some(r => r.id === files.root)) { files.root = roots[0]?.id; files.path = ''; }
   const opts = (id, list) => list.map(r => `<option value="${esc(id || '')}|${esc(r.id)}">${esc(r.label)}</option>`).join('');
   const current = cluster?.members.find(m => m.id === node)?.name || cluster?.self.name;
@@ -3394,7 +3451,7 @@ async function renderFiles() {
   store('filesRoot', files.root);
   let d;
   try { d = await api(`files/${encodeURIComponent(files.root)}?path=${encodeURIComponent(files.path)}`); }
-  catch (e) { if (files.path) { toast(e.message, true); return goFiles(files.root, ''); } throw e; }
+  catch (e) { invalidateFilesRootsCache(); if (files.path) { toast(e.message, true); return goFiles(files.root, ''); } throw e; }
   files.entries = d.entries;
   $('#fFree').textContent = bytes(d.free) + ' free';
   const parts = files.path ? files.path.split('/') : [];
@@ -3716,7 +3773,8 @@ function setNode(id) {
   stopListening(); closeLive(); if (term.ws) termStop();
   node = id; store('node', node);
   connectionSettings = {}; settingsDirty.clear();
-  modules = null; modCheckedNode = Symbol(); settingsLoaded = false; knownCaptures = null; files.root = null; files.path = '';
+  modules = null; modCheckedNode = Symbol(); ovData = null; settingsLoaded = false; knownCaptures = null; files.root = null; files.path = '';
+  invalidateSettingsCache(); invalidateFilesRootsCache();
   Object.values(hist).forEach(a => a.length = 0);
   $('#cameraSettings').dataset.cameras = ''; $('#cameraControls').dataset.markup = ''; delete $('#cameraQuota').dataset.loaded;
   nodeError = null; drawNodes();
@@ -4994,8 +5052,16 @@ async function paintWidgets() {
   }));
 }
 async function renderOverview() {
+  const targetNode = node;
   const d = await api('overview');
   ovData = d; noteJob(d.modules.job);
+  if (d.settings) {
+    cacheSettings(d.settings, targetNode);
+    syncCameraNavigation(d.settings);
+  } else if (!getCachedSettings()) {
+    api('settings').then(s => { if (targetNode === node) { cacheSettings(s, targetNode); syncCameraNavigation(s); } }).catch(() => {});
+  }
+  if (!modules && d.modules) modules = d.modules;
   const s = d.status, mt = s.metrics;
   $('#sideDevice').textContent = `${s.model} · Android ${s.android}`;
   setHTML($('#ovSub'), `${esc(s.model)} · Android ${esc(s.android)} · up ${ago(s.uptime)}`);
@@ -7767,11 +7833,11 @@ function cameraAction(path, opts, done) { return run(api(path, {method: 'POST', 
 let settingsLoaded = false;
 const settingsDirty = new Set();
 $('#settingsForm').oninput = e => { if (e.target.id) settingsDirty.add(e.target.id); };
-async function renderSettings() {
+async function renderSettings(prefetched = null) {
   renderUpdate();
   if (settingsLoaded) return;
   try {
-    const data = await api('settings');
+    const data = prefetched || await api('settings');
     connectionSettings = data;
     if (!settingsDirty.has('settingsAutostart')) $('#settingsAutostart').checked = data.autostart;
     if (!settingsDirty.has('settingsSshPort')) $('#settingsSshPort').value = data.sshPort || 8022;
@@ -7791,6 +7857,7 @@ $('#settingsForm').onsubmit = async e => {
   try {
     await api('settings', {method: 'POST', body: {autostart: $('#settingsAutostart').checked, sshPort: Number($('#settingsSshPort').value), appsDns: $('#settingsAppsDns').value.trim(), password, currentPassword: $('#currentPassword').value}});
     $('#currentPassword').value = ''; $('#newPassword').value = ''; $('#confirmPassword').value = '';
+    if (typeof invalidateSettingsCache === 'function') invalidateSettingsCache();
     settingsDirty.clear(); settingsLoaded = false; await renderSettings();
     $('#settingsMessage').textContent = password ? 'Settings saved. Other sessions have been signed out. The phone now shows the new password.' : 'Settings saved';
   } catch (err) { $('#settingsMessage').textContent = err.message; }

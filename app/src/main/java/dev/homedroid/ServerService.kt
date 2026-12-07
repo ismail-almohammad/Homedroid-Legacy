@@ -40,6 +40,7 @@ class ServerService : Service() {
         private const val AUTO_DEPLOY_MINUTES = 5L
         private const val CHANNEL = "server"
         private const val NOTIFICATION_ID = 1
+        private val KEEPALIVE_PAYLOAD = byteArrayOf(0)
         // Keep stop/start ordered even if Android creates a new service while the old one stops.
         private val worker = Executors.newSingleThreadExecutor()
 
@@ -183,6 +184,12 @@ class ServerService : Service() {
         current = this
         val lowRam = Compat.isLowRamDevice(this)
         scheduler.scheduleWithFixedDelay({ runCatching { tier.tick() } }, 30, 30, TimeUnit.SECONDS)
+        // Legacy Wi-Fi chipsets (e.g. MediaTek MT6625L) enter deep 802.11 PSM when the screen is
+        // off and wlan0 is idle for >5s, causing 5–10s cold TCP stalls. A 1-byte LAN gateway UDP
+        // pulse every 3s keeps the radio in low-latency active mode (<10 ms connect) at ~0.3 B/s.
+        if (lowRam) {
+            scheduler.scheduleWithFixedDelay({ runCatching { pulseWifiGateway() } }, 3, 3, TimeUnit.SECONDS)
+        }
         scheduler.scheduleWithFixedDelay(::checkAutoDeploys, AUTO_DEPLOY_MINUTES, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
         // Phones joining or leaving change the balancer's upstreams.
         scheduler.scheduleWithFixedDelay({
@@ -252,7 +259,49 @@ class ServerService : Service() {
         Thread({ runCatching { StatusWidget.refresh(app) } }, "widget").start()
         wifiLock?.release()
         wakeLock?.release()
+        runCatching { keepaliveSocket?.close() }
+        keepaliveSocket = null
         super.onDestroy()
+    }
+
+    @Volatile private var keepaliveSocket: java.net.DatagramSocket? = null
+    @Volatile private var cachedGatewayAddr: java.net.InetAddress? = null
+    @Volatile private var cachedGatewayAtMs = 0L
+
+    @Suppress("DEPRECATION")
+    private fun pulseWifiGateway() {
+        val now = System.currentTimeMillis()
+        var gw = cachedGatewayAddr
+        if (gw == null || now - cachedGatewayAtMs >= 30_000L) {
+            val ipInt = applicationContext.getSystemService(WifiManager::class.java)?.dhcpInfo?.gateway ?: 0
+            gw = if (ipInt != 0) {
+                java.net.InetAddress.getByAddress(
+                    byteArrayOf(
+                        (ipInt and 0xFF).toByte(),
+                        ((ipInt ushr 8) and 0xFF).toByte(),
+                        ((ipInt ushr 16) and 0xFF).toByte(),
+                        ((ipInt ushr 24) and 0xFF).toByte(),
+                    )
+                )
+            } else null
+            cachedGatewayAddr = gw
+            cachedGatewayAtMs = now
+        }
+        val target = gw ?: return
+        try {
+            // Prefer bidirectional kernel ICMP echo (unprivileged via ping_group_range on Android 7.0)
+            // so both the router ARP cache and the MT6625L Wi-Fi TX/RX paths stay warm; fall back to
+            // a 1-byte UDP discard packet if ICMP is unavailable.
+            if (!runCatching { target.isReachable(400) }.getOrDefault(false)) {
+                val sock = keepaliveSocket ?: java.net.DatagramSocket().also { keepaliveSocket = it }
+                sock.send(java.net.DatagramPacket(KEEPALIVE_PAYLOAD, 1, target, 9))
+            }
+        } catch (_: Exception) {
+            // Network/route changed: drop cached gateway and socket so the next tick heals cleanly.
+            cachedGatewayAtMs = 0L
+            runCatching { keepaliveSocket?.close() }
+            keepaliveSocket = null
+        }
     }
 
     private fun launch() {

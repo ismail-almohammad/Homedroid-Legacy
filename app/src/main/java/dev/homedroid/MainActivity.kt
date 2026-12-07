@@ -207,7 +207,7 @@ class MainActivity : MobileActivity() {
 
     private fun dashboardUrl(): String? = Device.localIps().firstOrNull()?.let { ip ->
         val host = MdnsCore.fqdn(cfg.mdnsHostname) ?: ip
-        "http://$host:${cfg.dashboardPort}"
+        if (Dashboard.port80Bound) "http://$host" else "http://$host:${cfg.dashboardPort}"
     }
 
     private fun share() {
