@@ -162,6 +162,20 @@ This document records all modifications made on top of upstream [sudiptacmd/home
   - Added lock-free 1s-throttled `@Volatile until` TTL extension during streaming, increased rendezvous timeout to `45 s` and active/idle stream timeouts (`300 s` / `90 s`), added automatic `408` retry, smoothed moving-average speed + ETA, and throttled `150 ms` progress updates.
   - Fixed `Deploys.spec()` (`if (st.runtime == "static" && d.start.isBlank())`) so zero-dependency custom binary deployments with an explicit `start` command (such as ARMv7 `dufs` SmartHome Cloud v6 with 4 MiB resumable `PUT` + `HEAD` + `PATCH X-Update-Range: append` uploads) run directly without installing Node/Python/Go.
 
+---
+
+## 10. Yearly Calendar View & Mobile-First Calendar UX Redesign (`v1.0.0-legacy.7`)
+
+- **Full 12-Month Yearly View (`assets/calendar.html`, `assets/calendar.js`):**
+  - Added 3-way segmented view switcher (**`Jahr` | `Monat` | `Liste`**) with persisted view preference (`localStorage` + `#year`/`#month`/`#list` hash support) and period-title zoom-out (`Monat` -> `Jahr`).
+  - Added a single-pass `O(N)` DST-safe UTC range/year indexer (`buildRangeIndex` / `buildYearIndex`) covering multi-day spans, weekly, monthly (month-end clamped), and yearly (leap-year Feb 29 clamped) recurrences with live search/category filtering in `~6 ms` across 365/366 days.
+  - Responsive 12-month mini-calendar grid (3 columns + sticky day sidebar on desktop; 2 columns on `360–640 px` phones + tap-to-open bottom Day Quick-Sheet with `"Monat öffnen"` drilldown and `"+ Termin"` without losing scroll position), density shading, category dots, month counters, and next-event quick jump.
+- **Deep Mobile-First Ergonomics (`360 px` & `390 px`, Light & Dark):**
+  - Sticky compact 2-row mobile header with collapsible search/category filter drawer (+ active-filter indicator bar when collapsed) and `⋯` overflow menu for `.ics` Export/Import, bringing the full Month Grid and Day Agenda above the fold.
+  - Added thumb-zone Floating Action Button (`+`), horizontal touch-swipe month/year navigation with vertical scroll guard, swipe-down dismiss on the mobile Day Quick-Sheet, prev/next day steppers, native bottom-sheet `#eventDlg` modal with `viewport-fit=cover` safe-area padding and `16 px` inputs, and desktop keyboard shortcuts (`j`/`y`, `m`, `l`, `t`, `n`, `ArrowLeft`/`ArrowRight`).
+  - Expanded `tests/calendar.test.cjs` with strict CSP checks (zero inline JS/handlers) and full 365-day parity verification of `buildYearIndex` vs `occursOn`.
+
+
 
 
 

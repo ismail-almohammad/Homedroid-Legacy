@@ -203,6 +203,26 @@ Added pre-login quick-access buttons on `:8800` (**SmartHome Cloud** `:8085` + *
 
 - **Release Artifact (`v1.0.0-legacy.6`):** `homedroid-legacy-1.0.0-legacy.6-armeabi-v7a.apk` (`43,860,017` bytes / `41.83 MB`), SHA-256 `4db848a1851ad32d882c85ef502e64fa2574c3b415d277a81f24fa61658f1a70`; `171/171` Node.js tests PASS (`tests/calendar.test.cjs` added), `59/59` targeted Gradle JVM tests across `11/11` suites PASS (`CalendarCoreTest` added), `lintDebug` & `lintVitalRelease` 0 errors.
 
+---
+
+## 10. Yearly Calendar View & Mobile-First Calendar Redesign (`v1.0.0-legacy.7`)
+
+- Added full 12-month **`Jahr`** (Yearly View) alongside **`Monat`** and **`Liste`**, backed by a DST-safe `O(N)` annual occurrence indexer (`buildYearIndex`), responsive 3-column desktop + sticky Day Sidebar / 2-column mobile (`360–640 px`) + slide-up Day Quick-Sheet, month drilldown, category dots + density shading, and next-event jump.
+- Rebuilt mobile ergonomics for `360 px` and `390 px` screens: sticky 2-row controls bar with collapsible filter drawer + active-filter bar + `⋯` Export/Import menu (reclaiming ~180 px above the fold so both Month Grid and Day Agenda are immediately visible), thumb-zone `+` FAB, horizontal swipe month/year navigation, bottom-sheet event dialog (`16 px` inputs + `safe-area-inset-bottom`), and 365-day Agenda expansion.
+
+### Real Motorola Moto C (`ZW3228HJW9`, Wi-Fi `192.168.0.250`) Verification (`v1.0.0-legacy.7`)
+
+| Check | Result | Measured Live Evidence |
+|---|---|---|
+| **Install & Cold Start (`versionCode=10007`)** | PASS | Streamed ADB install succeeded; `MainActivity` launched in `736 ms`, `0` crashes, `0` logcat errors; `ServerService` + `dufs` Cloud v6 (`:8085`) + `libsshd.so` running cleanly. |
+| **Pre-Gzip & ETag 304 Live Serving** | PASS | `/calendar/` `8,137 B` gzip (`23.5 ms`, `304`: `26.4 ms`), `/calendar/app.js` `10,781 B` gzip (`25.0 ms`, `304`: `19.5 ms`), `/drop/` `4,110 B` (`33.1 ms`), Cloud v6 `:8085` `200` (`37.8 ms`). |
+| **Security Enforcement** | PASS | Spoofed `CF-Connecting-IP` blocked (`HTTP 403`); missing `X-Homedroid-Request` CSRF header blocked (`HTTP 403`); strict CSP (`0` console/CSP errors across full E2E tour). |
+| **Live Mobile (`390px` & `360px`) + Desktop (`1280px`) Year/Month/List E2E** | PASS | Created recurring monthly event via Mobile `390px` FAB bottom-sheet -> survived cache-bypassed reload from Moto C flash -> rendered 12-month Year View in **`6.0 ms`** (`365` days) -> Mobile Day Quick-Sheet displayed saved event -> Year `2027` rendered all `12` monthly occurrences -> `overflowX: false` across `360px`, `390px`, `1280px` (Light & Dark) -> deleted test event cleanly (`0` leftover events). |
+| **Post-Test Moto C RAM, Temp & Stability** | PASS | **`549 MiB` (`562,216 kB`) `MemAvailable`** (`60.5%` free), `dufs` `1.27 MB` RSS, `libproot.so` `1.66 MB`, `libsshd.so` `3.74 MB`, `0` Caddy processes, **`22.0 °C`**, **`0` crash / `0` error logcat lines**. |
+
+- **Release Artifact (`v1.0.0-legacy.7`):** `homedroid-legacy-1.0.0-legacy.7-armeabi-v7a.apk` (`43,869,017` bytes / `41.84 MB`, strictly `armeabi-v7a`, `minSdk=24`, `targetSdk=36`, `apksigner verify` PASS), SHA-256 `542bb698f90e31522d892e785fd6a1bdf8329983ede77dbf9e019d6ee336a493`; `172/172` Node.js tests PASS (including 365-day `buildYearIndex` parity test), `66/66` targeted Gradle JVM tests across `12/12` suites PASS, `lintDebug` & `lintVitalRelease` 0 errors.
+
+
 
 
 

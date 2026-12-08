@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>Kalender</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -12,23 +12,29 @@
       --bg:#f5f4f0;--surf:#fff;--surf2:#efede8;--line:#dfdcd4;--line2:#cbc7bd;
       --ink:#1a1917;--muted:#65625b;
       --acc:#1d4e78;--acc-h:#163d5e;--acc-s:#e9f0f7;--on:#fff;
+      --wknd:#faf9f6;--ev-lv1:rgba(29,78,120,.08);--ev-lv2:rgba(29,78,120,.16);--ev-lv3:rgba(29,78,120,.26);
       --ok:#256847;--bad:#a8332a;--bad-s:#faeae8;
       --c-allgemein:#4d5c6b;--c-familie:#256847;--c-arbeit:#1d4e78;--c-wichtig:#a8332a;--c-geburtstag:#9c6514;
+      --sh-sm:0 2px 8px rgba(26,25,23,.08);--sh-md:0 8px 24px rgba(26,25,23,.18);
       --r:8px;--rs:6px;
     }
     @media(prefers-color-scheme:dark){:root{
       --bg:#131312;--surf:#1b1b19;--surf2:#242421;--line:#2e2e2a;--line2:#3f3f39;
       --ink:#eeece6;--muted:#9a978f;
       --acc:#7aaad6;--acc-h:#94bce2;--acc-s:rgba(122,170,214,.14);--on:#0f1924;
+      --wknd:#171715;--ev-lv1:rgba(122,170,214,.11);--ev-lv2:rgba(122,170,214,.21);--ev-lv3:rgba(122,170,214,.33);
       --ok:#5db386;--bad:#e0766c;--bad-s:rgba(224,118,108,.14);
       --c-allgemein:#9aa7b4;--c-familie:#5db386;--c-arbeit:#7aaad6;--c-wichtig:#e0766c;--c-geburtstag:#dfa94f;
+      --sh-sm:0 2px 10px rgba(0,0,0,.35);--sh-md:0 10px 28px rgba(0,0,0,.55);
     }}
     *,*::before,*::after{box-sizing:border-box}
     [hidden]{display:none!important}
-    html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden}
+    html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;overflow-x:clip;-webkit-text-size-adjust:100%}
     body{background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
     a{color:inherit;text-decoration:none}
     button,input,select,textarea{font:inherit;color:inherit}
+    button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 
     /* Unified App Bar */
     .topbar{background:var(--surf);border-bottom:1px solid var(--line)}
@@ -43,11 +49,19 @@
     .app-nav a.portal:hover{border-color:var(--line2);background:var(--surf2)}
 
     /* Main Workspace */
-    .page{max-width:1080px;margin:0 auto;padding:18px 16px 40px}
-    .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
-    .nav-month{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-    .nav-month h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.02em;min-width:170px}
-    .tools-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .page{max-width:1080px;margin:0 auto;padding:16px 16px 44px}
+    .cal-bar{margin-bottom:12px}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+    .nav-month{display:flex;align-items:center;gap:6px;min-width:0;order:1}
+    #todayBtn{order:2;margin-right:auto}
+    .toolbar .seg{order:3}
+    .btn.filter-toggle{display:none;position:relative}
+    .more-wrap{position:relative;display:inline-flex;align-items:center;order:4}
+    #newBtn{order:5}
+    .tb-break{display:none}
+
+    .period-btn{display:inline-flex;align-items:center;gap:4px;border:1px solid transparent;background:transparent;padding:4px 8px;margin:0;border-radius:var(--rs);font-size:19px;font-weight:650;letter-spacing:-.02em;cursor:pointer;text-align:left;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+    .period-btn:hover{background:var(--surf2);border-color:var(--line)}
 
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border-radius:var(--rs);border:1px solid var(--line);background:var(--surf);color:var(--ink);font-size:13.5px;font-weight:550;cursor:pointer;white-space:nowrap}
     .btn:hover{border-color:var(--line2);background:var(--surf2)}
@@ -55,51 +69,108 @@
     .btn.primary:hover{background:var(--acc-h);border-color:var(--acc-h)}
     .btn.danger{color:var(--bad);border-color:var(--line)}
     .btn.danger:hover{background:var(--bad-s);border-color:var(--bad)}
-    .btn.icon{width:34px;padding:0}
+    .btn.icon{width:34px;padding:0;font-size:17px;line-height:1;flex:none}
     .btn.sm{height:30px;padding:0 10px;font-size:12.5px}
 
-    .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);overflow:hidden}
-    .seg button{border:0;background:transparent;padding:0 12px;height:32px;font-size:13px;font-weight:550;color:var(--muted);cursor:pointer}
-    .seg button+button{border-left:1px solid var(--line)}
-    .seg button.active{background:var(--surf2);color:var(--ink);font-weight:600}
+    /* Segmented View Switcher (Jahr | Monat | Liste) */
+    .seg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf2);gap:2px}
+    .seg button{border:0;background:transparent;padding:0 13px;height:30px;border-radius:var(--rs);font-size:13px;font-weight:550;color:var(--muted);cursor:pointer;white-space:nowrap}
+    .seg button:hover{color:var(--ink)}
+    .seg button.active{background:var(--surf);color:var(--ink);font-weight:650;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 
+    /* Responsive Export/Import: inline on desktop, clean popover menu on mobile */
+    .btn.more-toggle{display:none}
+    .more-menu{display:inline-flex;align-items:center;gap:8px}
+    .f-badge{position:absolute;top:3px;right:3px;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:var(--acc);color:var(--on);font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+
+    /* Filters */
     .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
-    .search-in{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);min-width:180px;flex:0 1 240px}
+    .search-wrap{position:relative;flex:0 1 240px;min-width:180px}
+    .search-in{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf)}
     .search-in:focus{outline:2px solid var(--acc);outline-offset:0;border-color:var(--acc)}
     .cat-bar{display:flex;flex-wrap:wrap;gap:6px}
-    .cat-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);color:var(--muted);font-size:12.5px;font-weight:550;cursor:pointer}
+    .cat-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);color:var(--muted);font-size:12.5px;font-weight:550;cursor:pointer;white-space:nowrap}
     .cat-btn:hover{color:var(--ink);border-color:var(--line2)}
     .cat-btn.active{border-color:var(--acc);background:var(--acc-s);color:var(--ink)}
     .cdot{width:8px;height:8px;border-radius:50%;flex:none}
+    .cdot.cat-familie{background:var(--c-familie)}
+    .cdot.cat-arbeit{background:var(--c-arbeit)}
+    .cdot.cat-wichtig{background:var(--c-wichtig)}
+    .cdot.cat-geburtstag{background:var(--c-geburtstag)}
+    .cdot.cat-allgemein{background:var(--c-allgemein)}
 
-    /* Two-pane desktop layout */
-    .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;align-items:start}
+    .active-filter-bar{display:none;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:6px 10px;border:1px solid var(--acc);border-radius:var(--rs);background:var(--acc-s);font-size:12.5px}
+    .active-filter-bar .af-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+
+    /* Two-pane desktop layout (shared by Month and Year views) */
+    .layout{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:16px;align-items:start}
     .panel{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+    .side-sticky{position:sticky;top:14px}
 
     /* Month Grid */
     .dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);background:var(--surf2)}
-    .dow div{padding:8px 6px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}
+    .dow div{padding:8px 4px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}
+    .dow div.wknd{color:var(--ink);opacity:.72}
     .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
-    .cell{min-height:92px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surf);cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;border-top:0;border-left:0}
+    .cell{min-height:90px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surf);cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;border-top:0;border-left:0}
     .cell:nth-child(7n){border-right:0}
+    .cell.wknd{background:var(--wknd)}
     .cell:hover{background:var(--surf2)}
     .cell.out{background:var(--bg);color:var(--muted)}
-    .cell.sel{box-shadow:inset 0 0 0 2px var(--acc)}
-    .cnum{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-size:12.5px;font-weight:600;flex:none}
-    .cell.today .cnum{background:var(--acc);color:var(--on)}
+    .cell.sel{background:var(--acc-s);box-shadow:inset 0 0 0 2px var(--acc)}
+    .cnum{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-size:12.5px;font-weight:600;flex:none;font-variant-numeric:tabular-nums}
+    .cell.today .cnum{background:var(--acc);color:var(--on);font-weight:700}
     .cevents{display:flex;flex-direction:column;gap:2px;min-width:0}
     .cev{font-size:11.5px;line-height:1.25;padding:2px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--c-allgemein);background:var(--surf2);color:var(--ink)}
     .cev.cat-familie{border-left-color:var(--c-familie)}
     .cev.cat-arbeit{border-left-color:var(--c-arbeit)}
     .cev.cat-wichtig{border-left-color:var(--c-wichtig)}
     .cev.cat-geburtstag{border-left-color:var(--c-geburtstag)}
-    .cmore{font-size:11px;color:var(--muted);padding-left:4px}
+    .cmore{font-size:11px;color:var(--muted);padding-left:4px;font-variant-numeric:tabular-nums}
     .cell .dots{display:none}
 
-    /* Day Sidebar */
-    .side-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
-    .side-head h2{margin:0;font-size:15px;font-weight:650}
-    .side-body{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:180px}
+    /* Year View (12-Month Overview) */
+    .year-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:8px 12px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r)}
+    .year-stats{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .year-stats strong{color:var(--ink);font-weight:650}
+    .year-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .year-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .ym-card{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+    .ym-card.ym-cur{border-color:var(--acc)}
+    .ym-head{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;border:0;background:transparent;padding:2px 4px 4px;margin:0;border-radius:4px;cursor:pointer;text-align:left;min-height:30px}
+    .ym-head:hover{background:var(--surf2)}
+    .ym-name{font-size:13.5px;font-weight:650;letter-spacing:-.01em;color:var(--ink)}
+    .ym-card.ym-cur .ym-name{color:var(--acc)}
+    .ym-head-r{display:inline-flex;align-items:center;gap:4px}
+    .ym-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 5px;border-radius:99px;background:var(--surf2);color:var(--muted);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+    .ym-card.ym-cur .ym-cnt{background:var(--acc-s);color:var(--acc)}
+    .ym-go{font-size:13px;color:var(--muted);line-height:1}
+    .ym-dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;text-align:center;font-size:10.5px;font-weight:600;color:var(--muted);padding-bottom:2px;border-bottom:1px solid var(--line)}
+    .ym-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+    .ym-sp{display:block;height:28px}
+    .ym-day{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:100%;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink);font-size:11.5px;font-weight:500;cursor:pointer;font-variant-numeric:tabular-nums;line-height:1}
+    .ym-day.wknd{color:var(--muted)}
+    .ym-day:hover{background:var(--surf2);color:var(--ink)}
+    .ym-day.lv1{background:var(--ev-lv1);color:var(--ink);font-weight:600}
+    .ym-day.lv2{background:var(--ev-lv2);color:var(--ink);font-weight:650}
+    .ym-day.lv3{background:var(--ev-lv3);color:var(--ink);font-weight:700}
+    .ym-day.sel{box-shadow:inset 0 0 0 1.5px var(--acc);background:var(--acc-s);color:var(--ink);font-weight:700}
+    .ym-day.today{background:var(--acc);color:var(--on);font-weight:700}
+    .ym-day.today.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--acc)}
+    .ym-dots{display:flex;align-items:center;justify-content:center;gap:2px;height:4px}
+    .ym-dot{width:4px;height:4px;border-radius:50%;flex:none}
+    .ym-day.today .ym-dot{background:var(--on)!important;opacity:.92}
+
+    /* Day Sidebar (used in Month & Desktop Year views) */
+    .side-head{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .side-title-wrap{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+    #yearDayPanel .side-title-wrap{flex:1 0 100%}
+    #yearDayPanel .side-acts{width:100%;justify-content:flex-end}
+    .side-head h2{margin:0;font-size:14.5px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+    .side-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--surf2);color:var(--muted);font-size:11.5px;font-weight:650;font-variant-numeric:tabular-nums;flex:none}
+    .side-acts{display:flex;align-items:center;gap:6px;flex:none}
+    .day-step{display:none}
+    .side-body{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:170px}
     .ev-row{display:flex;flex-direction:column;gap:3px;padding:10px 11px;border:1px solid var(--line);border-left:3px solid var(--c-allgemein);border-radius:var(--rs);background:var(--surf);cursor:pointer;text-align:left;width:100%}
     .ev-row:hover{background:var(--surf2);border-color:var(--line2)}
     .ev-row.cat-familie{border-left-color:var(--c-familie)}
@@ -110,63 +181,148 @@
     .ev-title{font-weight:600;font-size:14px;overflow-wrap:anywhere}
     .ev-time{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
     .ev-meta{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-    .empty-msg{color:var(--muted);font-size:13.5px;padding:18px 4px;text-align:center}
+    .empty-msg{color:var(--muted);font-size:13.5px;padding:18px 6px;text-align:center}
 
     /* Agenda / List View */
-    .agenda{display:flex;flex-direction:column;gap:14px}
+    .agenda{display:flex;flex-direction:column;gap:12px}
+    .ag-month-sep{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:6px 2px 0}
     .ag-group{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-    .ag-head{padding:9px 14px;background:var(--surf2);border-bottom:1px solid var(--line);font-size:13px;font-weight:650;color:var(--ink)}
+    .ag-head{padding:9px 14px;background:var(--surf2);border-bottom:1px solid var(--line);font-size:13px;font-weight:650;color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:8px}
     .ag-items{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+    .ag-more-wrap{display:flex;justify-content:center;padding-top:4px}
 
-    /* Dialog */
-    dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);color:var(--ink)}
+    /* Mobile Floating Action Button (FAB) */
+    .fab{display:none}
+
+    /* Mobile Year Day Quick-Sheet */
+    .sheet-bg{position:fixed;inset:0;background:rgba(15,15,14,.48);z-index:45}
+    .day-sheet{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--surf);border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:var(--sh-md);max-height:76vh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+    .sheet-bar-wrap{padding:10px 0 4px;display:flex;justify-content:center;cursor:grab}
+    .sheet-bar{width:38px;height:4px;border-radius:99px;background:var(--line2)}
+    .sheet-h{padding:4px 16px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .sheet-h h3{margin:0;font-size:15.5px;font-weight:650;line-height:1.3}
+    .sheet-acts{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px}
+    .sheet-acts .btn{flex:1}
+    .sheet-b{padding:12px 16px 16px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px}
+
+    /* Event Dialog */
+    dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);color:var(--ink);box-shadow:var(--sh-md)}
     dialog::backdrop{background:rgba(15,15,14,.55)}
-    .dlg-h{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+    dialog form{display:flex;flex-direction:column;max-height:calc(100vh - 26px)}
+    .dlg-grab{display:none}
+    .dlg-h{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;flex:none}
     .dlg-h h3{margin:0;font-size:16px;font-weight:650}
-    .dlg-b{padding:14px 16px;display:flex;flex-direction:column;gap:11px;overflow-y:auto}
-    .dlg-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .dlg-b{padding:14px 16px;display:flex;flex-direction:column;gap:11px;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1 1 auto}
+    .dlg-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;background:var(--surf)}
     .dlg-fr{display:flex;gap:8px;margin-left:auto}
     label.fld{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--muted)}
     label.fld input,label.fld select,label.fld textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--bg);color:var(--ink);font-weight:400;font-size:14px}
     label.fld input:focus,label.fld select:focus,label.fld textarea:focus{outline:2px solid var(--acc);border-color:var(--acc)}
-    label.chk{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);cursor:pointer}
+    label.chk{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);cursor:pointer;min-height:32px}
+    label.chk input{width:18px;height:18px;accent-color:var(--acc)}
     .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
-    .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:var(--rs);font-size:13px;font-weight:550;z-index:60;max-width:calc(100vw - 24px)}
+    .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 15px;border-radius:var(--rs);font-size:13px;font-weight:550;z-index:70;max-width:calc(100vw - 24px);box-shadow:var(--sh-sm);text-align:center}
     .toast.bad{background:var(--bad);color:#fff}
 
-    @media(max-width:840px){
+    @media(max-width:940px){
       .layout{grid-template-columns:1fr}
-      .cell{min-height:66px;padding:4px}
+      .side-sticky{position:static}
+      #yearDayPanel{display:none}
+      .year-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+      .cell{min-height:68px;padding:4px}
       .cev{font-size:10.5px;padding:1px 3px}
     }
+
+    @media(max-width:640px){
+      .cal-bar{position:sticky;top:0;z-index:20;background:var(--bg);margin:-10px -10px 10px;padding:8px 10px 9px;border-bottom:1px solid var(--line)}
+      .toolbar{gap:6px}
+      .nav-month{flex:1 1 0;min-width:0;gap:3px;order:1}
+      .period-btn{flex:1;justify-content:center;font-size:16px;min-height:38px;padding:4px 4px}
+      .btn.filter-toggle{display:inline-flex;order:2;width:38px;height:38px;padding:0;flex:none}
+      .more-wrap{order:3;flex:none}
+      .btn.more-toggle{display:inline-flex;width:38px;height:38px;padding:0}
+      .tb-break{display:block;flex-basis:100%;height:0;order:4}
+      #todayBtn{order:5;margin-right:0;height:38px;padding:0 11px;font-size:13px;flex:none}
+      .toolbar .seg{order:6;flex:1 1 0;display:grid;grid-template-columns:repeat(3,1fr)}
+      .toolbar .seg button{height:34px;padding:0 6px;font-size:13px}
+      #newBtn{display:none}
+
+      .more-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);min-width:190px;flex-direction:column;align-items:stretch;gap:4px;padding:6px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh-md);z-index:35}
+      .more-menu.open{display:flex}
+      .more-menu .btn{width:100%;justify-content:flex-start;min-height:42px;border-color:transparent;background:transparent}
+      .more-menu .btn:hover{background:var(--surf2)}
+
+      /* Collapsible mobile filters: keeps calendar grid above the fold */
+      .filters{display:none;flex-direction:column;align-items:stretch;gap:8px;padding:10px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r);margin-bottom:10px;max-width:100%;min-width:0;overflow:hidden}
+      .filters.open{display:flex}
+      .search-wrap{width:100%;flex:none;min-width:0}
+      .search-in{height:42px;font-size:16px}
+      .cat-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px;max-width:100%;min-width:0}
+      .cat-bar::-webkit-scrollbar{display:none}
+      .cat-btn{min-height:38px;flex:none;padding:0 11px}
+      .active-filter-bar.show{display:flex}
+
+      .year-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+      .ym-card{padding:8px 5px;gap:4px}
+      .ym-head{min-height:34px;padding:2px 4px}
+      .ym-name{font-size:13px}
+      .ym-dow{font-size:10px}
+      .ym-days{gap:1px}
+      .ym-sp,.ym-day{height:32px}
+      .ym-day{font-size:11.5px}
+      .ym-dots{gap:1.5px}
+      .ym-dot{width:3.5px;height:3.5px}
+      .year-meta{padding:8px 10px;gap:6px}
+
+      .day-step{display:inline-flex;align-items:center;gap:4px}
+      .day-step .btn.icon{width:34px;height:34px;min-height:34px}
+
+      /* Thumb-zone Floating Action Button */
+      .fab{display:inline-flex;align-items:center;justify-content:center;position:fixed;right:16px;bottom:max(18px,calc(12px + env(safe-area-inset-bottom)));width:54px;height:54px;border-radius:50%;border:0;background:var(--acc);color:var(--on);font-size:28px;font-weight:400;line-height:1;box-shadow:var(--sh-md);cursor:pointer;z-index:30}
+      .fab:active{transform:scale(.95);background:var(--acc-h)}
+      .toast{bottom:max(82px,calc(76px + env(safe-area-inset-bottom)))}
+    }
+
     @media(max-width:560px){
       .topbar-in{padding:6px 12px;gap:6px}
       .app-nav{width:calc(100% + 24px);justify-content:space-between;border-top:1px solid var(--line);margin:2px -12px -6px;padding:0 12px}
       .app-nav a{padding:11px 6px;font-size:13.5px;min-height:44px;display:inline-flex;align-items:center}
       .app-nav a.portal{margin-left:0;border:0;padding:11px 6px}
-      .page{padding:12px 10px 36px}
-      .toolbar{flex-direction:column;align-items:stretch;gap:10px}
-      .nav-month{width:100%;justify-content:space-between}
-      .nav-month h1{font-size:17px;min-width:0;flex:1;text-align:right}
-      .tools-r{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      .tools-r .seg{grid-column:1 / -1;width:100%}
-      .tools-r .seg button{flex:1;min-height:40px}
-      .tools-r #newBtn{grid-column:1 / -1;min-height:44px}
-      .btn{min-height:40px}
-      .btn.icon{width:40px}
-      .filters{flex-direction:column;align-items:stretch;gap:8px}
-      .search-in{width:100%;flex:none;height:42px;font-size:16px}
-      .cat-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
-      .cat-bar::-webkit-scrollbar{display:none}
-      .cat-btn{min-height:36px;flex:none}
-      .cell{min-height:52px;padding:4px 3px}
+      .page{padding:10px 10px calc(88px + env(safe-area-inset-bottom))}
+      .btn{min-height:38px}
+      .btn.icon{width:38px;height:38px}
+      .btn.sm{min-height:36px}
+      .cell{min-height:52px;padding:5px 2px 4px;align-items:center;gap:4px}
+      .cnum{width:28px;height:28px;font-size:13.5px}
+      .cevents{display:none}
       .cev{display:none}
-      .cell .dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:2px;padding-left:2px}
-      .cell .mdot{width:6px;height:6px;border-radius:50%}
+      .cell .dots{display:flex;align-items:center;justify-content:center;gap:3px;min-height:7px}
+      .cell .mdot{width:6px;height:6px;border-radius:50%;flex:none}
+      .cell .mplus{font-size:9px;font-weight:700;color:var(--muted);line-height:1}
+      .side-head{padding:11px 12px}
+      .side-body{padding:10px 12px;min-height:104px}
+      .ev-row{padding:11px 12px;min-height:48px}
       .two-col{grid-template-columns:1fr}
+
+      /* Mobile Bottom-Sheet Modal */
+      dialog{margin:auto 0 0 0;width:100%;max-width:100%;max-height:92vh;border-radius:16px 16px 0 0;border-left:0;border-right:0;border-bottom:0}
+      dialog form{max-height:92vh}
+      .dlg-grab{display:flex;justify-content:center;padding:9px 0 2px;flex:none}
+      .dlg-h{padding:6px 16px 12px}
+      .dlg-b{padding:12px 16px}
+      .dlg-f{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
       label.fld input,label.fld select,label.fld textarea{font-size:16px;min-height:44px}
-      .dlg-f .btn{min-height:42px}
+      label.chk{min-height:44px}
+      .dlg-f .btn{min-height:44px}
+    }
+
+    @media(max-width:340px){
+      .year-grid{grid-template-columns:1fr}
+    }
+
+    @media(prefers-reduced-motion:reduce){
+      *{scroll-behavior:auto!important;transition:none!important}
     }
   </style>
   <script src="/calendar/app.js" defer></script>
@@ -194,59 +350,132 @@
   </header>
 
   <main class="page">
-    <div class="toolbar">
-      <div class="nav-month">
-        <button id="prevBtn" type="button" class="btn icon" aria-label="Vorheriger Monat">&#8249;</button>
+    <div class="cal-bar">
+      <div class="toolbar">
+        <div class="nav-month">
+          <button id="prevBtn" type="button" class="btn icon" aria-label="Vorheriger Monat">&#8249;</button>
+          <button id="monthTitle" type="button" class="period-btn" title="Zur Jahresansicht wechseln">Dezember 2026</button>
+          <button id="nextBtn" type="button" class="btn icon" aria-label="Nächster Monat">&#8250;</button>
+        </div>
         <button id="todayBtn" type="button" class="btn">Heute</button>
-        <button id="nextBtn" type="button" class="btn icon" aria-label="Nächster Monat">&#8250;</button>
-        <h1 id="monthTitle">Dezember 2026</h1>
-      </div>
-      <div class="tools-r">
         <div class="seg" role="tablist" aria-label="Ansicht">
+          <button id="viewYear" type="button" role="tab" aria-selected="false">Jahr</button>
           <button id="viewMonth" type="button" class="active" role="tab" aria-selected="true">Monat</button>
           <button id="viewList" type="button" role="tab" aria-selected="false">Liste</button>
         </div>
-        <a id="exportBtn" class="btn" href="/api/calendar/export.ics" download="kalender.ics" title="Als .ics exportieren">Export</a>
-        <button id="importBtn" type="button" class="btn" title=".ics Datei importieren">Import</button>
-        <input id="importInput" type="file" accept=".ics,text/calendar" hidden>
+        <button id="filterToggle" type="button" class="btn filter-toggle" aria-label="Suche und Filter" aria-expanded="false" aria-controls="filtersWrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+          <span id="filterBadge" class="f-badge" hidden>1</span>
+        </button>
+        <div class="more-wrap">
+          <button id="moreBtn" type="button" class="btn more-toggle" aria-label="Weitere Aktionen" aria-expanded="false" aria-haspopup="menu" aria-controls="moreMenu">&#8943;</button>
+          <div id="moreMenu" class="more-menu" role="menu">
+            <a id="exportBtn" class="btn" href="/api/calendar/export.ics" download="kalender.ics" title="Als .ics exportieren" role="menuitem">Export (.ics)</a>
+            <button id="importBtn" type="button" class="btn" title=".ics Datei importieren" role="menuitem">Import (.ics)</button>
+          </div>
+          <input id="importInput" type="file" accept=".ics,text/calendar" hidden>
+        </div>
+        <span class="tb-break" aria-hidden="true"></span>
         <button id="newBtn" type="button" class="btn primary">+ Neuer Termin</button>
       </div>
     </div>
 
-    <div class="filters">
-      <input id="searchInput" class="search-in" type="search" placeholder="Termine durchsuchen…" aria-label="Termine durchsuchen">
+    <div id="activeFilterBar" class="active-filter-bar" role="status">
+      <span id="activeFilterText" class="af-txt"></span>
+      <button id="clearFiltersBtn" type="button" class="btn sm">Zurücksetzen</button>
+    </div>
+
+    <div id="filtersWrap" class="filters">
+      <div class="search-wrap">
+        <input id="searchInput" class="search-in" type="search" placeholder="Termine durchsuchen…" aria-label="Termine durchsuchen">
+      </div>
       <div id="catBar" class="cat-bar" role="group" aria-label="Kategorien">
         <button type="button" class="cat-btn active" data-cat="">Alle</button>
-        <button type="button" class="cat-btn" data-cat="familie"><span class="cdot" style="background:var(--c-familie)"></span>Familie</button>
-        <button type="button" class="cat-btn" data-cat="arbeit"><span class="cdot" style="background:var(--c-arbeit)"></span>Arbeit</button>
-        <button type="button" class="cat-btn" data-cat="wichtig"><span class="cdot" style="background:var(--c-wichtig)"></span>Wichtig</button>
-        <button type="button" class="cat-btn" data-cat="geburtstag"><span class="cdot" style="background:var(--c-geburtstag)"></span>Geburtstag</button>
-        <button type="button" class="cat-btn" data-cat="allgemein"><span class="cdot" style="background:var(--c-allgemein)"></span>Allgemein</button>
+        <button type="button" class="cat-btn" data-cat="familie"><span class="cdot cat-familie"></span>Familie</button>
+        <button type="button" class="cat-btn" data-cat="arbeit"><span class="cdot cat-arbeit"></span>Arbeit</button>
+        <button type="button" class="cat-btn" data-cat="wichtig"><span class="cdot cat-wichtig"></span>Wichtig</button>
+        <button type="button" class="cat-btn" data-cat="geburtstag"><span class="cdot cat-geburtstag"></span>Geburtstag</button>
+        <button type="button" class="cat-btn" data-cat="allgemein"><span class="cdot cat-allgemein"></span>Allgemein</button>
       </div>
     </div>
 
+    <!-- Year View (12-Month Overview) -->
+    <section id="yearPane" hidden aria-label="Jahresansicht">
+      <div class="year-meta">
+        <div id="yearStats" class="year-stats"></div>
+        <div class="year-actions">
+          <button id="yearNextEvBtn" type="button" class="btn sm" hidden>Nächster Termin</button>
+        </div>
+      </div>
+      <div class="layout">
+        <div id="yearGrid" class="year-grid"></div>
+        <aside id="yearDayPanel" class="panel side-sticky" aria-label="Termine des ausgewählten Tages">
+          <div class="side-head">
+            <div class="side-title-wrap">
+              <h2 id="yearDayTitle">Heute</h2>
+              <span id="yearDayCount" class="side-cnt" hidden>0</span>
+            </div>
+            <div class="side-acts">
+              <button id="yearOpenMonthBtn" type="button" class="btn sm">Monat</button>
+              <button id="yearAddDayBtn" type="button" class="btn sm primary">+ Termin</button>
+            </div>
+          </div>
+          <div id="yearDayEvents" class="side-body"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Month View -->
     <div id="monthPane" class="layout">
       <section class="panel" aria-label="Monatsansicht">
         <div class="dow">
-          <div>Mo</div><div>Di</div><div>Mi</div><div>Do</div><div>Fr</div><div>Sa</div><div>So</div>
+          <div>Mo</div><div>Di</div><div>Mi</div><div>Do</div><div>Fr</div><div class="wknd">Sa</div><div class="wknd">So</div>
         </div>
         <div id="daysGrid" class="days"></div>
       </section>
 
-      <aside class="panel" aria-label="Termine des ausgewählten Tages">
+      <aside id="dayPanel" class="panel side-sticky" aria-label="Termine des ausgewählten Tages">
         <div class="side-head">
-          <h2 id="dayTitle">Heute</h2>
-          <button id="addForDayBtn" type="button" class="btn sm primary">+ Termin</button>
+          <div class="side-title-wrap">
+            <h2 id="dayTitle">Heute</h2>
+            <span id="dayCount" class="side-cnt" hidden>0</span>
+          </div>
+          <div class="side-acts">
+            <div class="day-step">
+              <button id="prevDayBtn" type="button" class="btn icon" aria-label="Vorheriger Tag">&#8249;</button>
+              <button id="nextDayBtn" type="button" class="btn icon" aria-label="Nächster Tag">&#8250;</button>
+            </div>
+            <button id="addForDayBtn" type="button" class="btn sm primary">+ Termin</button>
+          </div>
         </div>
         <div id="dayEvents" class="side-body"></div>
       </aside>
     </div>
 
+    <!-- List / Agenda View -->
     <section id="listPane" class="agenda" hidden aria-label="Terminliste"></section>
   </main>
 
+  <button id="fabNew" type="button" class="fab" aria-label="Neuer Termin">+</button>
+
+  <!-- Mobile Day Quick-Sheet (for Year View tap-to-inspect without losing scroll) -->
+  <div id="daySheetBg" class="sheet-bg" hidden></div>
+  <aside id="daySheet" class="day-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div id="sheetGrab" class="sheet-bar-wrap"><span class="sheet-bar" aria-hidden="true"></span></div>
+    <div class="sheet-h">
+      <h3 id="sheetTitle">Heute</h3>
+      <button id="sheetClose" type="button" class="btn icon sm" aria-label="Schließen">&#10005;</button>
+    </div>
+    <div class="sheet-acts">
+      <button id="sheetOpenMonth" type="button" class="btn">Monat öffnen</button>
+      <button id="sheetAddBtn" type="button" class="btn primary">+ Termin</button>
+    </div>
+    <div id="sheetEvents" class="sheet-b"></div>
+  </aside>
+
   <dialog id="eventDlg">
     <form id="eventForm" method="dialog">
+      <div class="dlg-grab"><span class="sheet-bar" aria-hidden="true"></span></div>
       <div class="dlg-h">
         <h3 id="dlgTitle">Neuer Termin</h3>
         <button id="dlgClose" type="button" class="btn icon sm" aria-label="Schließen">&#10005;</button>
