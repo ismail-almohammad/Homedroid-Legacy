@@ -138,4 +138,30 @@ End-to-end latency optimization across the embedded HTTP server (`Http.kt`), bac
 - **SHA-256:** `c80c81ae32fbd71943fa8d30ba643ce03f377b58b1c10adecd6d5a82239b8a03`
 - **Verification Suites:** `167/167` Node.js dashboard tests PASS, `9/9` Gradle JVM core/HTTP/mDNS/memory/security test suites PASS (`HttpKeepAliveTest` & `MdnsCoreTest` added), `lintDebug` & `lintVitalRelease` PASS (`0` errors).
 
+---
+
+## 7. Pre-Login Quick Access & SmartHome Drop Zero-Code LAN P2P (`v1.0.0-legacy.4`)
+
+Added pre-login quick-access buttons on `:8800` (**SmartHome Cloud** `:8085` + **P2P Direkt-Tausch** `/drop/`) and the ultra-lightweight, zero-code, 100% local LAN P2P file & text exchange portal (**SmartHome Drop**, `LanDropCore.kt`, `LanDrop.kt`, `drop.html`, `drop.js`) hosted directly inside Homedroid's existing `:8800` HTTP server (**0 extra processes, 0 disk writes**).
+
+### Real Motorola Moto C (`ZW3228HJW9`, Wi-Fi `192.168.0.250`) Live Verification Results
+
+| Check | Result | Measured Live Evidence |
+|---|---|---|
+| **Pre-Login Portal (`GET :8800/`, no auth)** | PASS | `200 gzip` (`208.0 KB` in `237.2 ms`), `ETag 304` in `9.1 ms`; renders `#loginQuickAccess` with dynamic `#loginCloudLink` (`http://192.168.0.250:8085/`) and `#loginDropLink` (`/drop/`) directly under the login form without signing in. |
+| **SmartHome Cloud v5 (`GET :8085/`, no auth)** | PASS | `200` in `42 ms` (`dufs v0.47.0`, `3.13 MB` combined RSS), live `PUT`/`GET`/`DELETE` roundtrip byte-exact, 1-click top-bar links to `P2P Tausch` and `Portal`. |
+| **SmartHome Drop Assets (`/drop/` & `/drop/app.js`)** | PASS | Pre-gzipped + ETag-cached: `/drop/` `4.6 KB` (`13.6 ms`, `304`: `6.2 ms`), `/drop/app.js` `10.4 KB` (`35.3 ms`, `304`: `6.2 ms`). |
+| **Strict Local-LAN Security Enforcement** | PASS | Spoofed `CF-Connecting-IP` and cross-origin requests return `403 Forbidden`; WebRTC signaling uses `iceServers: []` and rejects non-`typ host` SDP candidates. |
+| **Zero-Code Discovery, Rename & Text/Link Exchange** | PASS | Two LAN peers discovered each other in `7.6 ms` with no login/code; rename synced immediately; UTF-8/emoji text & URL delivered once and purged from RAM. |
+| **Real Browser-to-Browser WebRTC P2P (`2.00 MB`)** | PASS | Two live Chromium tabs on plain `http://192.168.0.250:8800/drop/` auto-discovered each other and transferred `2.00 MB` directly over LAN WebRTC (`Empfangen (Direkt P2P)`, `< 1s`, `0` payload bytes through Moto C). |
+| **Zero-GC Streaming Pipe Fallback (`5.00 MB` + `0 B`)** | PASS | Forced fallback streamed `5.00 MB` random binary + `0 B` empty file simultaneously (`PUT` -> 128 KB fixed reusable ring buffer -> `GET`) over Moto C Wi-Fi with exact SHA-256 match and `state = done`. |
+| **Post-Test Moto C RAM, CPU & Stability** | PASS | `521 / 907 MB` free RAM (`16 MB` ZRAM used), `0.3%` idle CPU, `23 °C`, `0` extra processes, `0` logcat errors/crashes (`logcat -d *:E`). |
+
+### Release Artifact (`v1.0.0-legacy.4`)
+
+- **APK:** `homedroid-legacy-1.0.0-legacy.4-armeabi-v7a.apk` (`43,841,215` bytes / `41.81 MB`, strictly `armeabi-v7a`, `minSdk=24`, `targetSdk=36`, APK Signature Scheme v2 verified)
+- **SHA-256:** `c9490da7e667c2b429d8a8beb04d9ec2972612d9292b08d5aa51e9d97dd90cce`
+- **Verification Suites:** `169/169` Node.js dashboard/drop tests PASS (`tests/lan-drop.test.cjs` added), `10/10` Gradle JVM test suites PASS (`LanDropTest` added covering LAN security, discovery, text, WebRTC SDP/fallback, real-HTTP 1.5 MB zero-GC stream & cancel/abort), `lintDebug` & `lintVitalRelease` PASS (`0` errors).
+
+
 

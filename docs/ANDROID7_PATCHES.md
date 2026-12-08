@@ -129,3 +129,19 @@ This document records all modifications made on top of upstream [sudiptacmd/home
   - Added `wifi_suspend_optimizations_enabled=0` to `tools/optimize-motoc.ps1` and a 3s bidirectional gateway ICMP keepalive (`InetAddress.isReachable(400)` with 1-byte UDP fallback) in `ServerService` for low-RAM devices to prevent MediaTek MT6625L deep 802.11 PSM blackouts.
   - Fixed `MdnsResponder` interface-index tracking across Wi-Fi reconnects, joined IPv6 multicast `ff02::fb` alongside IPv4 `224.0.0.251`, shortened periodic refresh to 25s, and added immediate `TYPE_AAAA` NODATA + `A` reply.
 
+---
+
+## 8. Pre-Login Quick Access & Zero-Code Local LAN P2P Drop (`v1.0.0-legacy.4`)
+
+- **Pre-Login Quick-Access Card (`dashboard.html`):**
+  - Added `#loginQuickAccess` directly beneath `#loginForm` on `:8800` so LAN users can open **SmartHome Cloud** (`http://<host>:8085/`, IPv6-safe dynamic host resolution) and **P2P Direkt-Tausch** (`/drop/`) in 1 click without signing into the admin dashboard.
+- **SmartHome Drop (`LanDropCore.kt`, `LanDrop.kt`, `Dashboard.kt`, `assets/drop.html`, `assets/drop.js`):**
+  - Hosted directly inside the existing `:8800` Kotlin HTTP server (**0 extra processes, 0 bytes disk, `< 16 KB` idle heap**), leaving existing `/share/` (`DirectShare`) untouched.
+  - **Strict Local-LAN Enforcement:** `LanDropCore.isLocalRequest()` allows only RFC1918 / IPv6 ULA / link-local / loopback peers and blocks `CF-Connecting-IP` and public `X-Forwarded-For` hops (`403 Forbidden`).
+  - **Hybrid Dual-Transport Engine:**
+    - Primary: Direct browser-to-browser **WebRTC DataChannel** (`iceServers: []`, host-only SDP filter, 250 ms fast local ICE gather, 64 KB chunks / 1 MB pipeline) — 0 payload bytes touch the phone.
+    - Automatic Fallback & Large Files (`> 64 MiB`): Seamless 2.5s watchdog switch to a **zero-GC 128 KB fixed reusable ring-buffer streaming pipe** (`PUT /api/drop/stream` -> `2 x 64 KB` reusable chunks -> `GET /api/drop/stream` with native browser `Content-Disposition` download for multi-GB files, capped at 2 concurrent streams).
+  - **Adaptive Short-Polling & Pre-Gzip Caching:** `1800 ms` idle polling (paused when tab hidden, 0 held worker threads) accelerates to `250 ms` during handshakes; `/drop/` and `/drop/app.js` are pre-gzipped (Level 9) with `ETag` `304 Not Modified`.
+  - **Legacy-Android / Plain-HTTP Compatibility:** Zero external dependencies, avoids HTTPS-only `crypto.randomUUID` and ES2022 `Object.hasOwn`, and includes `execCommand('copy')` + `res.blob()` fallbacks for older Android browsers.
+
+

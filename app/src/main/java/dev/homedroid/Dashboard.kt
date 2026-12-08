@@ -43,6 +43,7 @@ class Dashboard(private val ctx: Context) {
     private val ddns = Ddns(ctx)
     private val uiPrefs = UiPrefs(java.io.File(paths.root, "ui-prefs.json"))
     private val directShare = DirectShare(lanNetworks = ::shareNetworks)
+    private val lanDrop = LanDrop()
 
     private val appPkgInfo by lazy { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     private val appEtag by lazy { "\"${appPkgInfo.lastUpdateTime}\"" }
@@ -92,6 +93,7 @@ class Dashboard(private val ctx: Context) {
         databases.close()
         cluster.stop()
         DesktopLink.closeIfInitialized()
+        lanDrop.close()
         http.stop()
     }
 
@@ -113,9 +115,24 @@ class Dashboard(private val ctx: Context) {
         if (r.path == DirectShare.API || r.path.startsWith("${DirectShare.API}/")) {
             return directShare.handle(r) { authorized(r) }
         }
+        if (r.path == LanDrop.API || r.path.startsWith("${LanDrop.API}/")) {
+            return lanDrop.handle(r)
+        }
         if (r.method == "GET") when (r.path) {
             "/share", "/share/" -> return Response(200, sharePage, "text/html; charset=utf-8", DirectShare.PAGE_HEADERS)
             "/share/app.js" -> return Response(200, shareScript, "text/javascript; charset=utf-8", DirectShare.PAGE_HEADERS)
+            "/drop", "/drop/" -> {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers)) {
+                    return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
+                }
+                return cachedDropAsset(r, "text/html; charset=utf-8", dropPage, dropPageGzip)
+            }
+            "/drop/app.js" -> {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers)) {
+                    return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
+                }
+                return cachedDropAsset(r, "text/javascript; charset=utf-8", dropScript, dropScriptGzip)
+            }
         }
         if (r.method == "GET" && (r.path == "/" || r.path == "/index.html")) return page(r)
         if (r.method == "GET" && r.path == "/manifest.webmanifest") {
@@ -250,6 +267,27 @@ class Dashboard(private val ctx: Context) {
 
     private val sharePage by lazy { ctx.assets.open("direct-share.html").use { it.readBytes() } }
     private val shareScript by lazy { ctx.assets.open("direct-share.js").use { it.readBytes() } }
+    private val dropPage by lazy { ctx.assets.open("drop.html").use { it.readBytes() } }
+    private val dropScript by lazy { ctx.assets.open("drop.js").use { it.readBytes() } }
+    private val dropPageGzip by lazy { gzipBest(dropPage) }
+    private val dropScriptGzip by lazy { gzipBest(dropScript) }
+
+    private fun gzipBest(raw: ByteArray): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        object : java.util.zip.GZIPOutputStream(out) {
+            init { def.setLevel(java.util.zip.Deflater.BEST_COMPRESSION) }
+        }.use { it.write(raw) }
+    }.toByteArray()
+
+    private fun cachedDropAsset(r: Request, contentType: String, raw: ByteArray, gz: ByteArray): Response {
+        val headers = LanDrop.PAGE_HEADERS + mapOf(
+            "ETag" to appEtag,
+            "Cache-Control" to "no-cache",
+            "Vary" to "Accept-Encoding",
+        )
+        if (r.headers["if-none-match"] == appEtag) return Response(304, ByteArray(0), contentType, headers)
+        val useGz = r.headers["accept-encoding"].orEmpty().contains("gzip", ignoreCase = true)
+        return Response(200, if (useGz) gz else raw, contentType, if (useGz) headers + ("Content-Encoding" to "gzip") else headers)
+    }
     private val pageGzip by lazy {
         java.io.ByteArrayOutputStream().also { out ->
             object : java.util.zip.GZIPOutputStream(out) {

@@ -306,8 +306,19 @@ dialog[open] { animation: pop .14s var(--ease); }
 
 /* Login */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-.login .card { width: min(380px, 100%); padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.login-stack { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.login .card { width: 100%; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
 .login .brand { padding: 0; font-size: calc(20px * var(--fs)); }
+.login .card.login-quick { width: 100%; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.login-quick-title { font-size: calc(12px * var(--fs)); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.quick-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-decoration: none; transition: border-color .14s, background .14s; }
+.quick-btn:hover { border-color: var(--accent); background: var(--accent-soft); text-decoration: none; }
+.quick-btn-ico { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.quick-btn-ico svg.i { width: 18px; height: 18px; }
+.quick-btn-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.quick-btn-txt strong { font-size: calc(14px * var(--fs)); font-weight: 650; color: var(--text); }
+.quick-btn-txt span { font-size: calc(12px * var(--fs)); color: var(--muted); }
+.quick-btn-chev { color: var(--muted); flex: none; }
 .login .brand img { width: 40px; height: 40px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
@@ -1139,13 +1150,34 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
 </svg>
 
 <div id="loginView" class="login hidden">
-  <form class="card" id="loginForm">
-    <div class="brand"><img src="/favicon.svg" alt="">Homedroid</div>
-    <div class="muted">Enter the dashboard password shown in the Homedroid app on your phone.</div>
-    <label class="field">Password<input id="password" type="password" autocomplete="current-password" required></label>
-    <div id="loginError" class="hint" style="color:var(--bad)"></div>
-    <button class="btn primary" type="submit" style="height:38px">Log in</button>
-  </form>
+  <div class="login-stack">
+    <form class="card" id="loginForm">
+      <div class="brand"><img src="/favicon.svg" alt="">Homedroid</div>
+      <div class="muted">Enter the dashboard password shown in the Homedroid app on your phone.</div>
+      <label class="field">Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <div id="loginError" class="hint" style="color:var(--bad)"></div>
+      <button class="btn primary" type="submit" style="height:38px">Log in</button>
+    </form>
+    <div class="card login-quick" id="loginQuickAccess" aria-label="Lokaler Schnellzugriff ohne Anmeldung">
+      <div class="login-quick-title">Lokaler Schnellzugriff · ohne Anmeldung</div>
+      <a class="quick-btn" id="loginCloudLink" href="http://192.168.0.250:8085/">
+        <span class="quick-btn-ico" aria-hidden="true"><svg class="i"><use href="#i-cloud"/></svg></span>
+        <span class="quick-btn-txt">
+          <strong>SmartHome Cloud</strong>
+          <span>Dateien, Fotos, Videos &amp; SD-Karte</span>
+        </span>
+        <svg class="i quick-btn-chev" aria-hidden="true"><use href="#i-chev-right"/></svg>
+      </a>
+      <a class="quick-btn" id="loginDropLink" href="/drop/">
+        <span class="quick-btn-ico" aria-hidden="true"><svg class="i"><use href="#i-flow"/></svg></span>
+        <span class="quick-btn-txt">
+          <strong>P2P Direkt-Tausch</strong>
+          <span>Dateien &amp; Texte direkt im WLAN · ohne Code</span>
+        </span>
+        <svg class="i quick-btn-chev" aria-hidden="true"><use href="#i-chev-right"/></svg>
+      </a>
+    </div>
+  </div>
 </div>
 
 <div id="appView" class="shell hidden">
@@ -2322,6 +2354,14 @@ $('#loginForm').onsubmit = async e => {
   catch (err) { $('#loginError').textContent = err.message; }
   finally { if (btn) btn.disabled = false; }
 };
+{
+  const cloudLink = $('#loginCloudLink');
+  if (cloudLink && location.hostname) {
+    const proto = location.protocol === 'https:' ? 'https:' : 'http:';
+    const host = location.hostname.includes(':') && !location.hostname.startsWith('[') ? `[${location.hostname}]` : location.hostname;
+    cloudLink.href = `${proto}//${host}:8085/`;
+  }
+}
 
 function noteJob(job) {
   busyJob = !!job?.running;
