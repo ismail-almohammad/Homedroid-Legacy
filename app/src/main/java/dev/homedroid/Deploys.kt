@@ -297,7 +297,7 @@ class Deploys(private val ctx: Context, private val paths: Paths) {
     fun spec(d: Deploy, alpine: Alpine): Spec? {
         val st = state(d, alpine)
         if (st.commit == null || st.runtime == null) return null
-        if (st.runtime == "static") {
+        if (st.runtime == "static" && d.start.isBlank()) {
             val root = File(alpine.root, "srv/${d.id}/${st.root ?: "."}").canonicalFile
             return Spec(
                 d.service,

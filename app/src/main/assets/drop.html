@@ -4,124 +4,178 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>SmartHome Drop — P2P Direkt-Tausch</title>
+  <title>Austausch</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
-    :root{color-scheme:light dark;--bg:#f3f5fa;--card:#fff;--card2:#f8fafe;--ink:#141926;--muted:#58637a;--line:#dbe2f0;--accent:#2563eb;--asoft:#e8f0fe;--on:#fff;--ok:#0f9d58;--onok:#fff;--oksoft:#e6f6ee;--warn:#d97706;--wsoft:#fef3c7;--bad:#dc2626;--bsoft:#fee2e2;--track:#e2e8f4;--r:14px;--rs:10px}
-    @media(prefers-color-scheme:dark){:root{--bg:#0d111a;--card:#151b28;--card2:#1b2334;--ink:#eef2ff;--muted:#9aa6c0;--line:#28334a;--accent:#60a5fa;--asoft:rgba(96,165,250,.14);--on:#091428;--ok:#34d399;--onok:#05261a;--oksoft:rgba(52,211,153,.14);--warn:#fbbf24;--wsoft:rgba(251,191,36,.14);--bad:#f87171;--bsoft:rgba(248,113,113,.14);--track:#263147}}
+    :root{
+      color-scheme:light dark;
+      --bg:#f5f4f0;--surf:#fff;--surf2:#efede8;--line:#dfdcd4;--line2:#cbc7bd;
+      --ink:#1a1917;--muted:#65625b;
+      --acc:#1d4e78;--acc-h:#163d5e;--acc-s:#e9f0f7;--on:#fff;
+      --ok:#256847;--onok:#fff;--ok-s:#e6f3ec;
+      --warn:#945d12;--bad:#a8332a;--bad-s:#faeae8;
+      --track:#e2dfd7;--r:8px;--rs:6px;
+    }
+    @media(prefers-color-scheme:dark){:root{
+      --bg:#131312;--surf:#1b1b19;--surf2:#242421;--line:#2e2e2a;--line2:#3f3f39;
+      --ink:#eeece6;--muted:#9a978f;
+      --acc:#7aaad6;--acc-h:#94bce2;--acc-s:rgba(122,170,214,.14);--on:#0f1924;
+      --ok:#5db386;--onok:#0b2116;--ok-s:rgba(93,179,134,.14);
+      --warn:#d9a34a;--bad:#e0766c;--bad-s:rgba(224,118,108,.14);
+      --track:#2c2c28;
+    }}
     *,*::before,*::after{box-sizing:border-box}
     [hidden]{display:none!important}
     html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden}
-    body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-    .wrap{width:100%;max-width:780px;margin:0 auto;padding:14px 14px 36px}
-    header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:4px 0 14px}
-    .brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-weight:700;font-size:17px}
-    .bico{width:32px;height:32px;border-radius:9px;background:var(--accent);color:var(--on);display:grid;place-items:center;flex:none}
-    .pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--asoft);color:var(--accent);white-space:nowrap}
-    .pill.ok{background:var(--oksoft);color:var(--ok)}
-    .pill.warn{background:var(--wsoft);color:var(--warn)}
-    .pill.bad{background:var(--bsoft);color:var(--bad)}
-    .nav{display:flex;flex-wrap:wrap;gap:7px}
-    .btn,a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border-radius:var(--rs);border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;text-decoration:none;cursor:pointer;max-width:100%}
-    .btn:hover{border-color:var(--accent);background:var(--card2)}
-    .btn:disabled{opacity:.5;cursor:not-allowed}
-    .btn.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
-    .btn.ok{background:var(--ok);color:var(--onok);border-color:var(--ok)}
-    .btn.danger{color:var(--bad);border-color:var(--bad);background:transparent}
-    .btn.sm{min-height:31px;padding:0 10px;font-size:12.5px}
-    .ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-    .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px;margin-bottom:12px}
-    .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-    .head h2{margin:0;font-size:15.5px;font-weight:700}
-    .muted{color:var(--muted);font-size:13px}
-    .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
-    .dot.off{background:var(--warn)}
-    .self{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px}
+    body{background:var(--bg);color:var(--ink);font:14.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+    a{color:inherit;text-decoration:none}
+    button,input,textarea{font:inherit;color:inherit}
+
+    /* Unified App Bar */
+    .topbar{background:var(--surf);border-bottom:1px solid var(--line)}
+    .topbar-in{max-width:860px;margin:0 auto;padding:0 16px;min-height:52px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+    .app-id{display:inline-flex;align-items:center;gap:9px;font-weight:650;font-size:15px;letter-spacing:-.01em;margin-right:auto}
+    .app-mark{width:26px;height:26px;flex:none;display:block}
+    .app-nav{display:flex;align-items:center;gap:2px}
+    .app-nav a{padding:14px 11px;font-size:13.5px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+    .app-nav a:hover{color:var(--ink)}
+    .app-nav a.active{color:var(--ink);font-weight:600;border-bottom-color:var(--acc)}
+    .app-nav a.portal{margin-left:6px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--rs);border-bottom-width:1px}
+    .app-nav a.portal:hover{border-color:var(--line2);background:var(--surf2)}
+
+    .page{max-width:860px;margin:0 auto;padding:18px 16px 40px}
+
+    /* Quiet Self Bar */
+    .self-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:var(--surf);border:1px solid var(--line);border-radius:var(--r);margin-bottom:14px}
     .self-l{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
-    .self-n{font-weight:700;overflow-wrap:anywhere}
-    .rrow{display:flex;flex-wrap:wrap;gap:7px;width:100%;margin-top:6px}
-    input[type=text],textarea{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:var(--rs);padding:8px 11px;min-width:0;max-width:100%}
-    input[type=text]:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-    .rrow input{flex:1 1 170px}
-    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:9px}
-    .peer{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card2);color:var(--ink);text-align:left;cursor:pointer;width:100%;min-width:0;font:inherit}
-    .peer:hover{border-color:var(--accent)}
-    .peer.sel{border-color:var(--accent);background:var(--asoft)}
-    .peer.over{border-style:dashed;border-color:var(--ok);background:var(--oksoft)}
-    .pico{width:38px;height:38px;border-radius:10px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;color:var(--accent);flex:none}
+    .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+    .dot.off{background:var(--warn)}
+    .self-name{font-weight:650;overflow-wrap:anywhere}
+    .muted{color:var(--muted);font-size:13px}
+    .rrow{display:flex;flex-wrap:wrap;gap:8px;width:100%;padding-top:6px;border-top:1px solid var(--line)}
+    .rrow input{flex:1 1 180px}
+
+    .card{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+    .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+    .head h2{margin:0;font-size:15.5px;font-weight:650}
+
+    .btn,a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border-radius:var(--rs);border:1px solid var(--line);background:var(--surf);color:var(--ink);font-size:13.5px;font-weight:550;cursor:pointer;white-space:nowrap;max-width:100%}
+    .btn:hover{border-color:var(--line2);background:var(--surf2)}
+    .btn:disabled{opacity:.48;cursor:not-allowed}
+    .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}
+    .btn.primary:hover{background:var(--acc-h);border-color:var(--acc-h)}
+    .btn.ok{background:var(--ok);border-color:var(--ok);color:var(--onok)}
+    .btn.danger{color:var(--bad);border-color:var(--line)}
+    .btn.danger:hover{background:var(--bad-s);border-color:var(--bad)}
+    .btn.sm{min-height:30px;padding:0 10px;font-size:12.5px}
+    .ic{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+    input[type=text],textarea{background:var(--bg);border:1px solid var(--line);border-radius:var(--rs);padding:8px 10px;min-width:0;max-width:100%}
+    input[type=text]:focus,textarea:focus{outline:2px solid var(--acc);border-color:var(--acc)}
+
+    /* Devices */
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px}
+    .peer{display:flex;align-items:center;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);color:var(--ink);text-align:left;cursor:pointer;width:100%;min-width:0}
+    .peer:hover{border-color:var(--line2);background:var(--surf2)}
+    .peer.sel{border-color:var(--acc);background:var(--acc-s)}
+    .peer.over{border-style:dashed;border-color:var(--ok);background:var(--ok-s)}
+    .pico{width:34px;height:34px;border-radius:var(--rs);background:var(--surf2);border:1px solid var(--line);display:grid;place-items:center;color:var(--ink);flex:none}
     .pmeta{min-width:0;flex:1}
-    .pname{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .psub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
-    .pchk{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line);display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;color:var(--on)}
-    .peer.sel .pchk{background:var(--accent);border-color:var(--accent)}
-    .empty{text-align:center;padding:20px 10px;color:var(--muted)}
-    .empty svg{width:30px;height:30px;color:var(--accent);margin-bottom:6px}
-    .empty p{margin:4px auto 0;max-width:410px;font-size:13.5px}
-    .tabs{display:inline-flex;background:var(--card2);border:1px solid var(--line);border-radius:var(--rs);padding:2px;gap:2px}
-    .tabs button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:5px 11px;border-radius:7px;cursor:pointer}
-    .tabs button.active{background:var(--accent);color:var(--on)}
-    .dz{border:2px dashed var(--line);border-radius:12px;padding:20px 12px;text-align:center;background:var(--card2);cursor:pointer}
-    .dz:hover,.dz.over{border-color:var(--accent);background:var(--asoft)}
-    .dz strong{display:block;margin-top:5px;font-size:14.5px}
-    .dz span{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
-    .chips{display:flex;flex-direction:column;gap:5px;margin:10px 0}
-    .chip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card2);font-size:13px;min-width:0}
-    .cname{font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1}
-    .csize{color:var(--muted);white-space:nowrap;font-size:12px}
-    .row{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
-    .sfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
-    textarea#textInput{width:100%;min-height:84px;resize:vertical}
-    .xlist{display:flex;flex-direction:column;gap:9px}
-    .xitem{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card2)}
-    .xitem.pend{border-color:var(--accent);background:var(--asoft)}
-    .xhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;margin-bottom:5px}
-    .xtitle{font-weight:700;font-size:14px;overflow-wrap:anywhere}
-    .xfiles{margin:5px 0 9px;padding-left:18px;font-size:13px;color:var(--muted)}
+    .pname{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .psub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .pchk{width:18px;height:18px;border-radius:4px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;color:var(--on)}
+    .peer.sel .pchk{background:var(--acc);border-color:var(--acc)}
+
+    .empty{padding:20px 8px;text-align:center;color:var(--muted);font-size:13.5px}
+    .empty p{margin:0 auto;max-width:420px}
+
+    /* Send Panel */
+    .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);overflow:hidden}
+    .seg button{border:0;background:transparent;padding:0 12px;height:31px;font-size:13px;font-weight:550;color:var(--muted);cursor:pointer}
+    .seg button+button{border-left:1px solid var(--line)}
+    .seg button.active{background:var(--surf2);color:var(--ink);font-weight:600}
+
+    .dz{border:1.5px dashed var(--line2);border-radius:var(--r);padding:22px 14px;text-align:center;background:var(--bg);cursor:pointer}
+    .dz:hover,.dz.over{border-color:var(--acc);background:var(--acc-s)}
+    .dz strong{display:block;font-size:14px;font-weight:600}
+    .dz span{display:block;margin-top:3px;font-size:12.5px;color:var(--muted)}
+    .chips{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+    .chip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--bg);font-size:13px;min-width:0}
+    .cname{font-weight:550;overflow-wrap:anywhere;min-width:0;flex:1}
+    .csize{color:var(--muted);white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+    .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+    .sfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+    textarea#textInput{width:100%;min-height:88px;resize:vertical}
+
+    /* Transfers */
+    .xlist{display:flex;flex-direction:column;gap:10px}
+    .xitem{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;background:var(--bg)}
+    .xitem.pend{border-color:var(--acc);background:var(--acc-s)}
+    .xhead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}
+    .xtitle{font-weight:650;font-size:14px;overflow-wrap:anywhere}
+    .xstate{font-size:12.5px;font-weight:600;color:var(--muted)}
+    .xstate.ok{color:var(--ok)}
+    .xstate.bad{color:var(--bad)}
+    .xstate.warn{color:var(--warn)}
+    .xfiles{margin:4px 0 9px;padding-left:18px;font-size:13px;color:var(--muted)}
     .xfiles li{overflow-wrap:anywhere}
-    progress{width:100%;height:7px;border:0;border-radius:99px;overflow:hidden;background:var(--track);margin:7px 0 5px;display:block}
+    progress{width:100%;height:6px;border:0;border-radius:3px;overflow:hidden;background:var(--track);margin:8px 0 5px;display:block}
     progress::-webkit-progress-bar{background:var(--track)}
-    progress::-webkit-progress-value{background:var(--accent)}
-    progress::-moz-progress-bar{background:var(--accent)}
-    .tbody{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:7px 0 9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;max-height:200px;overflow-y:auto}
-    .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600;z-index:50;max-width:calc(100vw - 24px);text-align:center}
+    progress::-webkit-progress-value{background:var(--acc)}
+    progress::-moz-progress-bar{background:var(--acc)}
+    .tbody{background:var(--surf);border:1px solid var(--line);border-radius:var(--rs);padding:10px 12px;margin:6px 0 9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;max-height:200px;overflow-y:auto}
+
+    .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:var(--rs);font-size:13px;font-weight:550;z-index:60;max-width:calc(100vw - 24px);text-align:center}
     .toast.bad{background:var(--bad);color:#fff}
-    footer.foot{text-align:center;color:var(--muted);font-size:12px;padding-top:6px}
-    @media(max-width:520px){.wrap{padding:10px 10px 28px}.card{padding:12px}.btn,a.btn{min-height:40px}.nav{width:100%}.nav .btn{flex:1 1 auto}}
+
+    @media(max-width:560px){
+      .topbar-in{padding:6px 12px;gap:6px}
+      .app-nav{width:calc(100% + 24px);justify-content:space-between;border-top:1px solid var(--line);margin:2px -12px -6px;padding:0 12px}
+      .app-nav a{padding:11px 6px;font-size:13.5px;min-height:44px;display:inline-flex;align-items:center}
+      .app-nav a.portal{margin-left:0;border:0;padding:11px 6px}
+      .page{padding:12px 10px 36px}
+      .card{padding:13px}
+      .btn,a.btn{min-height:42px}
+      .btn.sm{min-height:36px}
+      .peer{min-height:54px}
+      .sfoot{flex-direction:column;align-items:stretch}
+      .sfoot .row{width:100%}
+      .sfoot .btn{flex:1}
+      input[type=text],textarea{font-size:16px}
+    }
   </style>
   <script src="/drop/app.js" defer></script>
 </head>
 <body>
-  <div class="wrap">
-    <header class="top">
-      <a class="brand" href="/drop/">
-        <span class="bico" aria-hidden="true">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-        </span>
-        <span>SmartHome Drop</span>
-        <span class="pill">WLAN P2P</span>
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="app-id" href="/drop/">
+        <svg class="app-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="6" fill="#1d4e78"/>
+          <path d="M9 11h10m0 0-3-3m3 3-3 3M19 17H9m0 0 3-3m-3 3 3 3" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+        <span>Austausch</span>
       </a>
-      <nav class="nav" aria-label="Navigation">
-        <a class="btn sm" id="cloudNavLink" href="http://192.168.0.250:8085/">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.5-9.97A6 6 0 0 1 18 10a4.5 4.5 0 0 1-.5 9Z"/></svg>
-          Cloud
-        </a>
-        <a class="btn sm" href="/">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
-          Portal
-        </a>
+      <nav class="app-nav" aria-label="Anwendungen">
+        <a id="cloudNavLink" href="http://192.168.0.250:8085/">Dateien</a>
+        <a href="/drop/" class="active" aria-current="page">Austausch</a>
+        <a href="/calendar/">Kalender</a>
+        <a href="/" class="portal">Anmeldung</a>
       </nav>
-    </header>
+    </div>
+  </header>
 
-    <section class="card self" aria-label="Dieses Gerät">
+  <main class="page">
+    <section class="self-strip" aria-label="Dieses Gerät">
       <div class="self-l">
         <span id="statusDot" class="dot"></span>
         <span class="muted">Dieses Gerät:</span>
-        <span id="selfName" class="self-n">Verbinde…</span>
-        <span id="statusBadge" class="pill ok">Im WLAN sichtbar</span>
+        <span id="selfName" class="self-name">Verbinde…</span>
+        <span id="statusText" class="muted">Online</span>
       </div>
       <button id="renameBtn" type="button" class="btn sm">Umbenennen</button>
       <form id="renameForm" class="rrow" hidden>
-        <input id="renameInput" type="text" maxlength="40" placeholder="z. B. Ismails PC oder Xiaomi Pad" aria-label="Gerätename">
+        <input id="renameInput" type="text" maxlength="40" placeholder="Gerätename" aria-label="Gerätename">
         <button type="submit" class="btn primary sm">Speichern</button>
         <button id="renameCancel" type="button" class="btn sm">Abbrechen</button>
       </form>
@@ -130,40 +184,38 @@
     <section id="incomingCard" class="card" hidden>
       <div class="head">
         <h2>Eingehend</h2>
-        <span id="incomingCount" class="pill">0</span>
+        <span id="incomingCount" class="muted"></span>
       </div>
       <div id="incomingList" class="xlist"></div>
     </section>
 
     <section class="card">
       <div class="head">
-        <h2>Geräte im WLAN</h2>
+        <h2>Geräte im Netzwerk</h2>
         <div class="row">
           <button id="selectAllBtn" type="button" class="btn sm" hidden>Alle auswählen</button>
-          <span id="peerCount" class="pill">0 online</span>
+          <span id="peerCount" class="muted">0 aktiv</span>
         </div>
       </div>
       <div id="peerGrid" class="grid"></div>
       <div id="peerEmpty" class="empty">
-        <svg class="ic" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
-        <p>Einfach diese Seite auf 2 oder mehr Geräten im WLAN gleichzeitig öffnen — alle Geräte erscheinen hier automatisch, ganz ohne Link oder Code.</p>
+        <p>Öffne diese Seite gleichzeitig auf einem weiteren Gerät im selben Netzwerk. Es erscheint hier automatisch.</p>
       </div>
     </section>
 
     <section id="sendCard" class="card" hidden>
       <div class="head">
         <h2 id="sendHeading">Senden</h2>
-        <div class="tabs" role="tablist">
+        <div class="seg" role="tablist">
           <button id="tabFiles" type="button" class="active" role="tab" aria-selected="true">Dateien</button>
-          <button id="tabText" type="button" role="tab" aria-selected="false">Text / Notiz</button>
+          <button id="tabText" type="button" role="tab" aria-selected="false">Text</button>
         </div>
       </div>
 
       <div id="filesPane">
         <div id="dropzone" class="dz" tabindex="0" role="button" aria-label="Dateien auswählen oder hierher ziehen">
-          <svg class="ic" style="width:26px;height:26px;color:var(--accent)" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <strong>Dateien wählen oder hier ablegen</strong>
-          <span>Fotos, Videos, PDFs, APKs — beliebig groß, direkt im WLAN</span>
+          <strong>Dateien auswählen oder hier ablegen</strong>
+          <span>Fotos, Videos, Dokumente oder ganze Stapel</span>
           <input id="fileInput" type="file" multiple hidden>
         </div>
         <div id="selectedFiles" class="chips"></div>
@@ -171,15 +223,15 @@
           <span id="selectedSummary" class="muted">Keine Dateien gewählt</span>
           <div class="row">
             <button id="clearFilesBtn" type="button" class="btn sm" hidden>Leeren</button>
-            <button id="sendFilesBtn" type="button" class="btn primary" disabled>Jetzt senden</button>
+            <button id="sendFilesBtn" type="button" class="btn primary" disabled>Senden</button>
           </div>
         </div>
       </div>
 
       <div id="textPane" hidden>
-        <textarea id="textInput" maxlength="32000" placeholder="Text, Passwort oder Notiz eingeben…"></textarea>
+        <textarea id="textInput" maxlength="32000" placeholder="Text oder Notiz eingeben…"></textarea>
         <div class="sfoot">
-          <span class="muted">Sofort direkt an ausgewählte Geräte</span>
+          <span class="muted">Direkt an die ausgewählten Geräte</span>
           <button id="sendTextBtn" type="button" class="btn primary">Text senden</button>
         </div>
       </div>
@@ -189,11 +241,8 @@
       <div class="head"><h2>Ausgehend</h2></div>
       <div id="outgoingList" class="xlist"></div>
     </section>
+  </main>
 
-    <footer class="foot">
-      100 % lokal im WLAN · Kein Link · Kein Code · Kein Internet · 0 MB Festplattenspeicher auf dem Server
-    </footer>
-  </div>
   <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
 </body>
 </html>

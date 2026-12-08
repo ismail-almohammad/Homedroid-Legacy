@@ -148,7 +148,7 @@ class LanDrop(
     companion object {
         const val API = "/api/drop"
         private const val MAX_JSON_REQUEST = 64 * 1024
-        private const val STREAM_IO_MS = 25_000L
+        private const val STREAM_IO_MS = 45_000L
         private val JSON_ACTIONS = setOf(
             "join", "rename", "poll", "leave",
             "offer", "respond", "signal", "fallback", "complete", "cancel",

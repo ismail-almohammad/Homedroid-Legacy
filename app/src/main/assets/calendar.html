@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Kalender</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    :root{
+      color-scheme:light dark;
+      --bg:#f5f4f0;--surf:#fff;--surf2:#efede8;--line:#dfdcd4;--line2:#cbc7bd;
+      --ink:#1a1917;--muted:#65625b;
+      --acc:#1d4e78;--acc-h:#163d5e;--acc-s:#e9f0f7;--on:#fff;
+      --ok:#256847;--bad:#a8332a;--bad-s:#faeae8;
+      --c-allgemein:#4d5c6b;--c-familie:#256847;--c-arbeit:#1d4e78;--c-wichtig:#a8332a;--c-geburtstag:#9c6514;
+      --r:8px;--rs:6px;
+    }
+    @media(prefers-color-scheme:dark){:root{
+      --bg:#131312;--surf:#1b1b19;--surf2:#242421;--line:#2e2e2a;--line2:#3f3f39;
+      --ink:#eeece6;--muted:#9a978f;
+      --acc:#7aaad6;--acc-h:#94bce2;--acc-s:rgba(122,170,214,.14);--on:#0f1924;
+      --ok:#5db386;--bad:#e0766c;--bad-s:rgba(224,118,108,.14);
+      --c-allgemein:#9aa7b4;--c-familie:#5db386;--c-arbeit:#7aaad6;--c-wichtig:#e0766c;--c-geburtstag:#dfa94f;
+    }}
+    *,*::before,*::after{box-sizing:border-box}
+    [hidden]{display:none!important}
+    html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden}
+    body{background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+    a{color:inherit;text-decoration:none}
+    button,input,select,textarea{font:inherit;color:inherit}
+
+    /* Unified App Bar */
+    .topbar{background:var(--surf);border-bottom:1px solid var(--line)}
+    .topbar-in{max-width:1080px;margin:0 auto;padding:0 16px;min-height:52px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+    .app-id{display:inline-flex;align-items:center;gap:9px;font-weight:650;font-size:15px;letter-spacing:-.01em;margin-right:auto}
+    .app-mark{width:26px;height:26px;flex:none;display:block}
+    .app-nav{display:flex;align-items:center;gap:2px}
+    .app-nav a{padding:14px 11px;font-size:13.5px;font-weight:500;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+    .app-nav a:hover{color:var(--ink)}
+    .app-nav a.active{color:var(--ink);font-weight:600;border-bottom-color:var(--acc)}
+    .app-nav a.portal{margin-left:6px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--rs);border-bottom-width:1px}
+    .app-nav a.portal:hover{border-color:var(--line2);background:var(--surf2)}
+
+    /* Main Workspace */
+    .page{max-width:1080px;margin:0 auto;padding:18px 16px 40px}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+    .nav-month{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .nav-month h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.02em;min-width:170px}
+    .tools-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border-radius:var(--rs);border:1px solid var(--line);background:var(--surf);color:var(--ink);font-size:13.5px;font-weight:550;cursor:pointer;white-space:nowrap}
+    .btn:hover{border-color:var(--line2);background:var(--surf2)}
+    .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}
+    .btn.primary:hover{background:var(--acc-h);border-color:var(--acc-h)}
+    .btn.danger{color:var(--bad);border-color:var(--line)}
+    .btn.danger:hover{background:var(--bad-s);border-color:var(--bad)}
+    .btn.icon{width:34px;padding:0}
+    .btn.sm{height:30px;padding:0 10px;font-size:12.5px}
+
+    .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);overflow:hidden}
+    .seg button{border:0;background:transparent;padding:0 12px;height:32px;font-size:13px;font-weight:550;color:var(--muted);cursor:pointer}
+    .seg button+button{border-left:1px solid var(--line)}
+    .seg button.active{background:var(--surf2);color:var(--ink);font-weight:600}
+
+    .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+    .search-in{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);min-width:180px;flex:0 1 240px}
+    .search-in:focus{outline:2px solid var(--acc);outline-offset:0;border-color:var(--acc)}
+    .cat-bar{display:flex;flex-wrap:wrap;gap:6px}
+    .cat-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--surf);color:var(--muted);font-size:12.5px;font-weight:550;cursor:pointer}
+    .cat-btn:hover{color:var(--ink);border-color:var(--line2)}
+    .cat-btn.active{border-color:var(--acc);background:var(--acc-s);color:var(--ink)}
+    .cdot{width:8px;height:8px;border-radius:50%;flex:none}
+
+    /* Two-pane desktop layout */
+    .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;align-items:start}
+    .panel{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+
+    /* Month Grid */
+    .dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);background:var(--surf2)}
+    .dow div{padding:8px 6px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}
+    .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+    .cell{min-height:92px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--surf);cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;border-top:0;border-left:0}
+    .cell:nth-child(7n){border-right:0}
+    .cell:hover{background:var(--surf2)}
+    .cell.out{background:var(--bg);color:var(--muted)}
+    .cell.sel{box-shadow:inset 0 0 0 2px var(--acc)}
+    .cnum{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font-size:12.5px;font-weight:600;flex:none}
+    .cell.today .cnum{background:var(--acc);color:var(--on)}
+    .cevents{display:flex;flex-direction:column;gap:2px;min-width:0}
+    .cev{font-size:11.5px;line-height:1.25;padding:2px 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid var(--c-allgemein);background:var(--surf2);color:var(--ink)}
+    .cev.cat-familie{border-left-color:var(--c-familie)}
+    .cev.cat-arbeit{border-left-color:var(--c-arbeit)}
+    .cev.cat-wichtig{border-left-color:var(--c-wichtig)}
+    .cev.cat-geburtstag{border-left-color:var(--c-geburtstag)}
+    .cmore{font-size:11px;color:var(--muted);padding-left:4px}
+    .cell .dots{display:none}
+
+    /* Day Sidebar */
+    .side-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .side-head h2{margin:0;font-size:15px;font-weight:650}
+    .side-body{padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-height:180px}
+    .ev-row{display:flex;flex-direction:column;gap:3px;padding:10px 11px;border:1px solid var(--line);border-left:3px solid var(--c-allgemein);border-radius:var(--rs);background:var(--surf);cursor:pointer;text-align:left;width:100%}
+    .ev-row:hover{background:var(--surf2);border-color:var(--line2)}
+    .ev-row.cat-familie{border-left-color:var(--c-familie)}
+    .ev-row.cat-arbeit{border-left-color:var(--c-arbeit)}
+    .ev-row.cat-wichtig{border-left-color:var(--c-wichtig)}
+    .ev-row.cat-geburtstag{border-left-color:var(--c-geburtstag)}
+    .ev-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+    .ev-title{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+    .ev-time{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+    .ev-meta{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+    .empty-msg{color:var(--muted);font-size:13.5px;padding:18px 4px;text-align:center}
+
+    /* Agenda / List View */
+    .agenda{display:flex;flex-direction:column;gap:14px}
+    .ag-group{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+    .ag-head{padding:9px 14px;background:var(--surf2);border-bottom:1px solid var(--line);font-size:13px;font-weight:650;color:var(--ink)}
+    .ag-items{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+
+    /* Dialog */
+    dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--surf);color:var(--ink)}
+    dialog::backdrop{background:rgba(15,15,14,.55)}
+    .dlg-h{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+    .dlg-h h3{margin:0;font-size:16px;font-weight:650}
+    .dlg-b{padding:14px 16px;display:flex;flex-direction:column;gap:11px;overflow-y:auto}
+    .dlg-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .dlg-fr{display:flex;gap:8px;margin-left:auto}
+    label.fld{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--muted)}
+    label.fld input,label.fld select,label.fld textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:var(--rs);background:var(--bg);color:var(--ink);font-weight:400;font-size:14px}
+    label.fld input:focus,label.fld select:focus,label.fld textarea:focus{outline:2px solid var(--acc);border-color:var(--acc)}
+    label.chk{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);cursor:pointer}
+    .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+
+    .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:var(--rs);font-size:13px;font-weight:550;z-index:60;max-width:calc(100vw - 24px)}
+    .toast.bad{background:var(--bad);color:#fff}
+
+    @media(max-width:840px){
+      .layout{grid-template-columns:1fr}
+      .cell{min-height:66px;padding:4px}
+      .cev{font-size:10.5px;padding:1px 3px}
+    }
+    @media(max-width:560px){
+      .topbar-in{padding:6px 12px;gap:6px}
+      .app-nav{width:calc(100% + 24px);justify-content:space-between;border-top:1px solid var(--line);margin:2px -12px -6px;padding:0 12px}
+      .app-nav a{padding:11px 6px;font-size:13.5px;min-height:44px;display:inline-flex;align-items:center}
+      .app-nav a.portal{margin-left:0;border:0;padding:11px 6px}
+      .page{padding:12px 10px 36px}
+      .toolbar{flex-direction:column;align-items:stretch;gap:10px}
+      .nav-month{width:100%;justify-content:space-between}
+      .nav-month h1{font-size:17px;min-width:0;flex:1;text-align:right}
+      .tools-r{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .tools-r .seg{grid-column:1 / -1;width:100%}
+      .tools-r .seg button{flex:1;min-height:40px}
+      .tools-r #newBtn{grid-column:1 / -1;min-height:44px}
+      .btn{min-height:40px}
+      .btn.icon{width:40px}
+      .filters{flex-direction:column;align-items:stretch;gap:8px}
+      .search-in{width:100%;flex:none;height:42px;font-size:16px}
+      .cat-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+      .cat-bar::-webkit-scrollbar{display:none}
+      .cat-btn{min-height:36px;flex:none}
+      .cell{min-height:52px;padding:4px 3px}
+      .cev{display:none}
+      .cell .dots{display:flex;gap:3px;flex-wrap:wrap;margin-top:2px;padding-left:2px}
+      .cell .mdot{width:6px;height:6px;border-radius:50%}
+      .two-col{grid-template-columns:1fr}
+      label.fld input,label.fld select,label.fld textarea{font-size:16px;min-height:44px}
+      .dlg-f .btn{min-height:42px}
+    }
+  </style>
+  <script src="/calendar/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="app-id" href="/calendar/">
+        <svg class="app-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="2" y="4" width="24" height="22" rx="5" fill="#ffffff" stroke="#dfdcd4" stroke-width="1.2"/>
+          <path d="M2 9a5 5 0 0 1 5-5h14a5 5 0 0 1 5 5v2H2V9z" fill="#a8332a"/>
+          <rect x="8" y="1.5" width="2.4" height="5" rx="1.2" fill="#65625b"/>
+          <rect x="17.6" y="1.5" width="2.4" height="5" rx="1.2" fill="#65625b"/>
+          <text id="logoDay" x="14" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#1a1917" font-family="system-ui,sans-serif">8</text>
+        </svg>
+        <span>Kalender</span>
+      </a>
+      <nav class="app-nav" aria-label="Anwendungen">
+        <a id="navFiles" href="http://192.168.0.250:8085/">Dateien</a>
+        <a href="/drop/">Austausch</a>
+        <a href="/calendar/" class="active" aria-current="page">Kalender</a>
+        <a href="/" class="portal">Anmeldung</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="toolbar">
+      <div class="nav-month">
+        <button id="prevBtn" type="button" class="btn icon" aria-label="Vorheriger Monat">&#8249;</button>
+        <button id="todayBtn" type="button" class="btn">Heute</button>
+        <button id="nextBtn" type="button" class="btn icon" aria-label="Nächster Monat">&#8250;</button>
+        <h1 id="monthTitle">Dezember 2026</h1>
+      </div>
+      <div class="tools-r">
+        <div class="seg" role="tablist" aria-label="Ansicht">
+          <button id="viewMonth" type="button" class="active" role="tab" aria-selected="true">Monat</button>
+          <button id="viewList" type="button" role="tab" aria-selected="false">Liste</button>
+        </div>
+        <a id="exportBtn" class="btn" href="/api/calendar/export.ics" download="kalender.ics" title="Als .ics exportieren">Export</a>
+        <button id="importBtn" type="button" class="btn" title=".ics Datei importieren">Import</button>
+        <input id="importInput" type="file" accept=".ics,text/calendar" hidden>
+        <button id="newBtn" type="button" class="btn primary">+ Neuer Termin</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <input id="searchInput" class="search-in" type="search" placeholder="Termine durchsuchen…" aria-label="Termine durchsuchen">
+      <div id="catBar" class="cat-bar" role="group" aria-label="Kategorien">
+        <button type="button" class="cat-btn active" data-cat="">Alle</button>
+        <button type="button" class="cat-btn" data-cat="familie"><span class="cdot" style="background:var(--c-familie)"></span>Familie</button>
+        <button type="button" class="cat-btn" data-cat="arbeit"><span class="cdot" style="background:var(--c-arbeit)"></span>Arbeit</button>
+        <button type="button" class="cat-btn" data-cat="wichtig"><span class="cdot" style="background:var(--c-wichtig)"></span>Wichtig</button>
+        <button type="button" class="cat-btn" data-cat="geburtstag"><span class="cdot" style="background:var(--c-geburtstag)"></span>Geburtstag</button>
+        <button type="button" class="cat-btn" data-cat="allgemein"><span class="cdot" style="background:var(--c-allgemein)"></span>Allgemein</button>
+      </div>
+    </div>
+
+    <div id="monthPane" class="layout">
+      <section class="panel" aria-label="Monatsansicht">
+        <div class="dow">
+          <div>Mo</div><div>Di</div><div>Mi</div><div>Do</div><div>Fr</div><div>Sa</div><div>So</div>
+        </div>
+        <div id="daysGrid" class="days"></div>
+      </section>
+
+      <aside class="panel" aria-label="Termine des ausgewählten Tages">
+        <div class="side-head">
+          <h2 id="dayTitle">Heute</h2>
+          <button id="addForDayBtn" type="button" class="btn sm primary">+ Termin</button>
+        </div>
+        <div id="dayEvents" class="side-body"></div>
+      </aside>
+    </div>
+
+    <section id="listPane" class="agenda" hidden aria-label="Terminliste"></section>
+  </main>
+
+  <dialog id="eventDlg">
+    <form id="eventForm" method="dialog">
+      <div class="dlg-h">
+        <h3 id="dlgTitle">Neuer Termin</h3>
+        <button id="dlgClose" type="button" class="btn icon sm" aria-label="Schließen">&#10005;</button>
+      </div>
+      <div class="dlg-b">
+        <label class="fld">Titel
+          <input id="fTitle" type="text" maxlength="120" required placeholder="z. B. Zahnarzt oder Familienessen">
+        </label>
+        <div class="two-col">
+          <label class="fld">Datum
+            <input id="fDate" type="date" required>
+          </label>
+          <label class="fld">Bis (optional)
+            <input id="fEndDate" type="date">
+          </label>
+        </div>
+        <label class="chk">
+          <input id="fAllDay" type="checkbox" checked>
+          <span>Ganztägig</span>
+        </label>
+        <div id="timeRow" class="two-col" hidden>
+          <label class="fld">Beginn
+            <input id="fStart" type="time" value="09:00">
+          </label>
+          <label class="fld">Ende
+            <input id="fEnd" type="time" value="10:00">
+          </label>
+        </div>
+        <div class="two-col">
+          <label class="fld">Kategorie
+            <select id="fCat">
+              <option value="allgemein">Allgemein</option>
+              <option value="familie">Familie</option>
+              <option value="arbeit">Arbeit</option>
+              <option value="wichtig">Wichtig</option>
+              <option value="geburtstag">Geburtstag</option>
+            </select>
+          </label>
+          <label class="fld">Wiederholung
+            <select id="fRepeat">
+              <option value="none">Einmalig</option>
+              <option value="weekly">Wöchentlich</option>
+              <option value="monthly">Monatlich</option>
+              <option value="yearly">Jährlich</option>
+            </select>
+          </label>
+        </div>
+        <div class="two-col">
+          <label class="fld">Ort (optional)
+            <input id="fLocation" type="text" maxlength="120" placeholder="Adresse oder Raum">
+          </label>
+          <label class="fld">Eingetragen von (optional)
+            <input id="fAuthor" type="text" maxlength="40" placeholder="Name">
+          </label>
+        </div>
+        <label class="fld">Notiz (optional)
+          <textarea id="fNote" rows="3" maxlength="1000" placeholder="Weitere Hinweise…"></textarea>
+        </label>
+      </div>
+      <div class="dlg-f">
+        <button id="deleteBtn" type="button" class="btn danger" hidden>Löschen</button>
+        <div class="dlg-fr">
+          <button id="cancelBtn" type="button" class="btn">Abbrechen</button>
+          <button id="saveBtn" type="submit" class="btn primary">Speichern</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+</body>
+</html>

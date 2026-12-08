@@ -44,6 +44,7 @@ class Dashboard(private val ctx: Context) {
     private val uiPrefs = UiPrefs(java.io.File(paths.root, "ui-prefs.json"))
     private val directShare = DirectShare(lanNetworks = ::shareNetworks)
     private val lanDrop = LanDrop(lanNetworks = ::shareNetworks)
+    private val calendar = CalendarStore(java.io.File(paths.root, "calendar-events.json"), lanNetworks = ::shareNetworks)
 
     private val appPkgInfo by lazy { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     private val appEtag by lazy { "\"${appPkgInfo.lastUpdateTime}\"" }
@@ -62,11 +63,13 @@ class Dashboard(private val ctx: Context) {
         }.getOrNull()
         port80Bound = port80Http != null
         phoneInstance = this
-        // Pre-warm gzipped dashboard & drop assets in background so first visit is instant.
+        // Pre-warm gzipped dashboard, drop & calendar assets in background so first visit is instant.
         Thread({
             runCatching { pageGzip }
             runCatching { dropPageGzip }
             runCatching { dropScriptGzip }
+            runCatching { calendarPageGzip }
+            runCatching { calendarScriptGzip }
         }, "dashboard-warm").apply { isDaemon = true; start() }
         ai.start()
         solver.start()
@@ -122,20 +125,35 @@ class Dashboard(private val ctx: Context) {
         if (r.path == LanDrop.API || r.path.startsWith("${LanDrop.API}/")) {
             return lanDrop.handle(r)
         }
+        if (r.path == CalendarStore.API || r.path.startsWith("${CalendarStore.API}/")) {
+            return calendar.handle(r)
+        }
         if (r.method == "GET") when (r.path) {
             "/share", "/share/" -> return Response(200, sharePage, "text/html; charset=utf-8", DirectShare.PAGE_HEADERS)
             "/share/app.js" -> return Response(200, shareScript, "text/javascript; charset=utf-8", DirectShare.PAGE_HEADERS)
             "/drop", "/drop/" -> {
                 if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
-                    return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
+                    return Response.error(403, "Austausch ist nur im lokalen Netzwerk verfügbar")
                 }
-                return cachedDropAsset(r, "text/html; charset=utf-8", dropPage, dropPageGzip)
+                return cachedLocalAppAsset(r, "text/html; charset=utf-8", dropPage, dropPageGzip, LanDrop.PAGE_HEADERS)
             }
             "/drop/app.js" -> {
                 if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
-                    return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
+                    return Response.error(403, "Austausch ist nur im lokalen Netzwerk verfügbar")
                 }
-                return cachedDropAsset(r, "text/javascript; charset=utf-8", dropScript, dropScriptGzip)
+                return cachedLocalAppAsset(r, "text/javascript; charset=utf-8", dropScript, dropScriptGzip, LanDrop.PAGE_HEADERS)
+            }
+            "/calendar", "/calendar/" -> {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
+                    return Response.error(403, "Der Kalender ist nur im lokalen Netzwerk erreichbar")
+                }
+                return cachedLocalAppAsset(r, "text/html; charset=utf-8", calendarPage, calendarPageGzip, CalendarStore.PAGE_HEADERS)
+            }
+            "/calendar/app.js" -> {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
+                    return Response.error(403, "Der Kalender ist nur im lokalen Netzwerk erreichbar")
+                }
+                return cachedLocalAppAsset(r, "text/javascript; charset=utf-8", calendarScript, calendarScriptGzip, CalendarStore.PAGE_HEADERS)
             }
         }
         if (r.method == "GET" && (r.path == "/" || r.path == "/index.html")) return page(r)
@@ -275,6 +293,10 @@ class Dashboard(private val ctx: Context) {
     private val dropScript by lazy { ctx.assets.open("drop.js").use { it.readBytes() } }
     private val dropPageGzip by lazy { gzipBest(dropPage) }
     private val dropScriptGzip by lazy { gzipBest(dropScript) }
+    private val calendarPage by lazy { ctx.assets.open("calendar.html").use { it.readBytes() } }
+    private val calendarScript by lazy { ctx.assets.open("calendar.js").use { it.readBytes() } }
+    private val calendarPageGzip by lazy { gzipBest(calendarPage) }
+    private val calendarScriptGzip by lazy { gzipBest(calendarScript) }
 
     private fun gzipBest(raw: ByteArray): ByteArray = java.io.ByteArrayOutputStream().also { out ->
         object : java.util.zip.GZIPOutputStream(out) {
@@ -282,8 +304,14 @@ class Dashboard(private val ctx: Context) {
         }.use { it.write(raw) }
     }.toByteArray()
 
-    private fun cachedDropAsset(r: Request, contentType: String, raw: ByteArray, gz: ByteArray): Response {
-        val headers = LanDrop.PAGE_HEADERS + mapOf(
+    private fun cachedLocalAppAsset(
+        r: Request,
+        contentType: String,
+        raw: ByteArray,
+        gz: ByteArray,
+        baseHeaders: Map<String, String>,
+    ): Response {
+        val headers = baseHeaders + mapOf(
             "ETag" to appEtag,
             "Cache-Control" to "no-cache",
             "Vary" to "Accept-Encoding",

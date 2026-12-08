@@ -71,9 +71,10 @@ class LanDropCore(
         val senderWebrtc: Boolean,
         val senderSecret: String,
         val receiverSecret: String,
-        var until: Long,
+        @Volatile var until: Long,
     ) {
         val totalBytes: Long = files.sumOf { it.size }
+        @Volatile var lastTouchMs: Long = 0L
         var receiverWebrtc: Boolean = false
         var state: String = "pending" // pending, accepted, transferring, done, declined, cancelled
         var mode: String = "pending"  // pending, webrtc, stream
@@ -298,9 +299,13 @@ class LanDropCore(
     }
 
     fun noteStreamProgress(slot: PipeSlot, addedBytes: Long) {
-        slot.transfer.bytesTransferred.addAndGet(addedBytes)
-        synchronized(this) {
-            slot.transfer.until = clock() + TRANSFER_ACTIVE_MS
+        val t = slot.transfer
+        t.bytesTransferred.addAndGet(addedBytes)
+        // Lock-free throttle: refresh TTL at most once per second to avoid lock contention during multi-GB streams.
+        val now = clock()
+        if (now - t.lastTouchMs >= 1_000L) {
+            t.lastTouchMs = now
+            t.until = now + TRANSFER_ACTIVE_MS
         }
     }
 
@@ -596,11 +601,11 @@ class LanDropCore(
         const val PIPE_CHUNK_BYTES = 64 * 1024               // 64 KB zero-GC reusable chunks
         const val PIPE_QUEUE_SLOTS = 2                       // max 128 KB fixed RAM per active stream
         const val PEER_TTL_MS = 60_000L
-        const val TRANSFER_IDLE_MS = 60_000L
-        const val TRANSFER_ACTIVE_MS = 120_000L
+        const val TRANSFER_IDLE_MS = 90_000L
+        const val TRANSFER_ACTIVE_MS = 300_000L
         const val DONE_TTL_MS = 15_000L
         const val TEXT_TTL_MS = 60_000L
-        const val RENDEZVOUS_MS = 20_000L
+        const val RENDEZVOUS_MS = 45_000L
 
         private const val ID_BYTES = 8
         private const val TOKEN_BYTES = 32

@@ -9,6 +9,7 @@
   var POLL_IDLE_MS = 1800;
   var POLL_FAST_MS = 250;
   var POLL_BG_MS = 15000;
+  var RENDER_THROTTLE_MS = 150;
   var NAME_KEY = 'smarthome_drop_device_name';
   var CAN_WEBRTC = typeof RTCPeerConnection === 'function';
 
@@ -30,6 +31,7 @@
   var lastPeersSig = '';
   var lastIncomingSig = '';
   var lastOutgoingSig = '';
+  var lastProgressPaint = 0;
 
   function byId(id) { return document.getElementById(id); }
 
@@ -40,6 +42,15 @@
     var v = n;
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return (i === 0 ? Math.round(v) : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)) + ' ' + u[i];
+  }
+
+  function formatEta(remainBytes, bps) {
+    if (!bps || bps < 1024 || remainBytes <= 0) return '';
+    var s = Math.ceil(remainBytes / bps);
+    if (s < 60) return s + ' s';
+    var m = Math.floor(s / 60);
+    var rem = s % 60;
+    return m + ':' + (rem < 10 ? '0' + rem : rem) + ' min';
   }
 
   function detectDevice() {
@@ -134,7 +145,6 @@
     });
   }
 
-  // Silently re-joins if a phone spent >60s in Gallery/background before tapping Send/Accept
   function authedApi(action, buildBody) {
     return ensureJoined().then(function (me) {
       return api(action, buildBody(me)).catch(function (err) {
@@ -218,7 +228,33 @@
     if (st.pc) { try { st.pc.close(); } catch (_) {} st.pc = null; }
   }
 
-  // --- Sender engine (Hybrid Direct WebRTC P2P + 128 KB Zero-GC LAN Stream Fallback) ---
+  function updateSmoothedSpeed(st, totalBytesNow) {
+    var nowMs = performance.now();
+    if (!st.lastSampleAt) {
+      st.lastSampleAt = st.startAt || nowMs;
+      st.lastSampleBytes = 0;
+    }
+    var dt = (nowMs - st.lastSampleAt) / 1000;
+    if (dt >= 0.35) {
+      var inst = Math.max(0, totalBytesNow - st.lastSampleBytes) / dt;
+      st.speed = st.speed ? (st.speed * 0.65 + inst * 0.35) : inst;
+      st.lastSampleAt = nowMs;
+      st.lastSampleBytes = totalBytesNow;
+    } else if (!st.speed) {
+      var elapsed = Math.max(0.1, (nowMs - (st.startAt || nowMs)) / 1000);
+      st.speed = totalBytesNow / elapsed;
+    }
+  }
+
+  function paintProgressThrottled(isOutgoing) {
+    var nowMs = performance.now();
+    if (nowMs - lastProgressPaint < RENDER_THROTTLE_MS) return;
+    lastProgressPaint = nowMs;
+    if (isOutgoing) renderOutgoing(latestOutgoing);
+    else renderIncoming(latestIncoming);
+  }
+
+  // --- Sender engine ---
 
   function driveOutgoing(t) {
     var st = outgoingState.get(t.id);
@@ -360,7 +396,7 @@
       dc.send(JSON.stringify({ t: 'file', i: fileIdx, name: file.name, size: file.size, mime: file.type || 'application/octet-stream' }));
       var offset = 0;
       function sendSlice() {
-        if (dc.readyState !== 'open') return Promise.reject(new Error('Verbindung geschlossen'));
+        if (dc.readyState !== 'open') return Promise.reject(new Error('Verbindung getrennt'));
         if (offset >= file.size) {
           dc.send(JSON.stringify({ t: 'eof', i: fileIdx }));
           return nextFile();
@@ -368,14 +404,13 @@
         return waitDrain().then(function () {
           var end = Math.min(offset + WEBRTC_CHUNK, file.size);
           return readBlobBuffer(file.slice(offset, end)).then(function (buf) {
-            if (dc.readyState !== 'open') throw new Error('Verbindung geschlossen');
+            if (dc.readyState !== 'open') throw new Error('Verbindung getrennt');
             dc.send(buf);
             offset = end;
             sentTotal += buf.byteLength;
             st.bytes = sentTotal;
-            var secs = Math.max(0.1, (performance.now() - st.startAt) / 1000);
-            st.speed = sentTotal / secs;
-            renderOutgoing(latestOutgoing);
+            updateSmoothedSpeed(st, sentTotal);
+            paintProgressThrottled(true);
             return sendSlice();
           });
         });
@@ -384,7 +419,7 @@
     }
 
     nextFile().catch(function (err) {
-      st.error = err.message || 'P2P-Fehler';
+      st.error = err.message || 'Übertragung unterbrochen';
       cleanupPeerConn(st);
       renderOutgoing(latestOutgoing);
     });
@@ -395,16 +430,8 @@
     var baseBytes = 0;
     var idx = 0;
 
-    function uploadNext() {
-      if (idx >= st.files.length) {
-        st.doneLocal = true;
-        st.bytes = t.totalBytes;
-        st.xhr = null;
-        renderOutgoing(latestOutgoing);
-        return;
-      }
-      var file = st.files[idx];
-      var fileIdx = idx++;
+    function uploadFileAt(fileIdx, attempt) {
+      var file = st.files[fileIdx];
       var xhr = new XMLHttpRequest();
       st.xhr = xhr;
       xhr.open('PUT', streamUrl(t, fileIdx), true);
@@ -413,18 +440,26 @@
       xhr.upload.onprogress = function (ev) {
         if (!ev.lengthComputable) return;
         st.bytes = baseBytes + ev.loaded;
-        var secs = Math.max(0.1, (performance.now() - st.startAt) / 1000);
-        st.speed = st.bytes / secs;
-        renderOutgoing(latestOutgoing);
+        updateSmoothedSpeed(st, st.bytes);
+        paintProgressThrottled(true);
       };
       xhr.onload = function () {
         if (xhr.status >= 200 && xhr.status < 300) {
           baseBytes += file.size;
           st.bytes = baseBytes;
           renderOutgoing(latestOutgoing);
-          uploadNext();
+          idx++;
+          if (idx < st.files.length) uploadFileAt(idx, 0);
+          else {
+            st.doneLocal = true;
+            st.xhr = null;
+            renderOutgoing(latestOutgoing);
+          }
+        } else if (xhr.status === 408 && attempt < 1 && st.latest && st.latest.state !== 'cancelled') {
+          // Retry once if recipient needed a moment to confirm a large mobile download
+          setTimeout(function () { uploadFileAt(fileIdx, attempt + 1); }, 800);
         } else {
-          var msg = 'Stream-Fehler (' + xhr.status + ')';
+          var msg = 'Übertragung fehlgeschlagen (' + xhr.status + ')';
           try { var d = JSON.parse(xhr.responseText); if (d.error) msg = d.error; } catch (_) {}
           st.error = msg;
           st.xhr = null;
@@ -432,13 +467,14 @@
         }
       };
       xhr.onerror = function () {
-        st.error = 'Netzwerkverbindung unterbrochen';
+        st.error = 'Verbindung unterbrochen';
         st.xhr = null;
         renderOutgoing(latestOutgoing);
       };
       xhr.send(file);
     }
-    uploadNext();
+
+    if (st.files.length) uploadFileAt(0, 0);
   }
 
   // --- Receiver engine ---
@@ -459,7 +495,6 @@
         st.startedMode = 'stream';
         runStreamReceiver(t, st);
       } else if (st.nativeMode && st.nativeTriggered) {
-        // Advance multi-file native downloads automatically as each file finishes
         var nextIdx = t.completedFiles || 0;
         if (nextIdx < t.files.length && !st.nativeTriggered.has(nextIdx)) {
           st.nativeTriggered.add(nextIdx);
@@ -539,7 +574,7 @@
               st.doneLocal = true;
               st.bytes = t.totalBytes;
               try { dc.send(JSON.stringify({ t: 'ack' })); } catch (_) {}
-              showToast('Empfangen (Direkt P2P)');
+              showToast('Dateien empfangen');
               setTimeout(function () { cleanupPeerConn(st); }, 400);
               renderIncoming(latestIncoming);
             }
@@ -547,9 +582,8 @@
             parts.push(m.data);
             recTotal += m.data.byteLength;
             st.bytes = recTotal;
-            var secs = Math.max(0.1, (performance.now() - st.startAt) / 1000);
-            st.speed = recTotal / secs;
-            renderIncoming(latestIncoming);
+            updateSmoothedSpeed(st, recTotal);
+            paintProgressThrottled(false);
           }
         };
       };
@@ -590,14 +624,14 @@
       if (idx >= t.files.length) {
         st.doneLocal = true;
         st.bytes = t.totalBytes;
-        showToast('Empfangen (LAN-Stream)');
+        showToast('Dateien empfangen');
         renderIncoming(latestIncoming);
         return;
       }
       var file = t.files[idx];
       var fileIdx = idx++;
       fetch(streamUrl(t, fileIdx)).then(function (res) {
-        if (!res.ok) throw new Error('Stream-Download fehlgeschlagen (' + res.status + ')');
+        if (!res.ok) throw new Error('Download fehlgeschlagen (' + res.status + ')');
         if (res.body && typeof res.body.getReader === 'function') {
           var reader = res.body.getReader();
           var chunks = [];
@@ -608,9 +642,8 @@
               chunks.push(step.value);
               fileRead += step.value.byteLength;
               st.bytes = baseBytes + fileRead;
-              var secs = Math.max(0.1, (performance.now() - st.startAt) / 1000);
-              st.speed = st.bytes / secs;
-              renderIncoming(latestIncoming);
+              updateSmoothedSpeed(st, st.bytes);
+              paintProgressThrottled(false);
               return pump();
             });
           }
@@ -643,7 +676,7 @@
     var grid = byId('peerGrid');
     var empty = byId('peerEmpty');
     var allBtn = byId('selectAllBtn');
-    byId('peerCount').textContent = peers.length + ' online';
+    byId('peerCount').textContent = peers.length === 1 ? '1 Gerät' : (peers.length + ' Geräte');
 
     var validIds = new Set(peers.map(function (p) { return p.id; }));
     selectedPeerIds.forEach(function (id) { if (!validIds.has(id)) selectedPeerIds.delete(id); });
@@ -666,10 +699,10 @@
         btn.className = 'peer' + (sel ? ' sel' : '');
         btn.setAttribute('aria-pressed', String(sel));
         btn.innerHTML = '<span class="pico" aria-hidden="true">' + deviceSvg(p.kind) + '</span>' +
-          '<span class="pmeta"><div class="pname"></div><div class="psub"><span class="dot"></span><span class="pip"></span></div></span>' +
+          '<span class="pmeta"><div class="pname"></div><div class="psub"></div></span>' +
           '<span class="pchk" aria-hidden="true">' + (sel ? '✓' : '') + '</span>';
         btn.querySelector('.pname').textContent = p.name;
-        btn.querySelector('.pip').textContent = p.ip || 'Im WLAN';
+        btn.querySelector('.psub').textContent = p.ip || 'Lokal';
         btn.onclick = function () {
           if (selectedPeerIds.has(p.id)) {
             if (peers.length > 1) selectedPeerIds.delete(p.id);
@@ -704,7 +737,7 @@
     card.hidden = targets.length === 0;
     if (targets.length === 0) return;
     byId('sendHeading').textContent = targets.length === 1
-      ? ('Senden an: ' + targets[0].name)
+      ? ('Senden an ' + targets[0].name)
       : ('Senden an ' + targets.length + ' Geräte');
     renderStagedFiles();
   }
@@ -748,16 +781,27 @@
       box.appendChild(chip);
     });
     byId('selectedSummary').textContent = stagedFiles.length
-      ? (stagedFiles.length === 1 ? '1 Datei · ' : stagedFiles.length + ' Dateien · ') + formatBytes(total)
+      ? (stagedFiles.length === 1 ? '1 Datei, ' : stagedFiles.length + ' Dateien, ') + formatBytes(total)
       : 'Keine Dateien gewählt';
     byId('clearFilesBtn').hidden = stagedFiles.length === 0;
     byId('sendFilesBtn').disabled = stagedFiles.length === 0 || selectedPeerIds.size === 0;
   }
 
-  function modeBadge(mode) {
-    if (mode === 'webrtc') return { cls: 'pill ok', text: 'Direkt P2P' };
-    if (mode === 'stream') return { cls: 'pill', text: 'LAN-Stream · 0 MB Disk' };
-    return { cls: 'pill', text: 'Wartet…' };
+  function modeLabel(mode) {
+    if (mode === 'webrtc') return { cls: 'xstate ok', text: 'Direktverbindung' };
+    if (mode === 'stream') return { cls: 'xstate', text: 'Übertragung läuft' };
+    return { cls: 'xstate', text: 'Wird vorbereitet…' };
+  }
+
+  function progressLine(bytes, total, speed) {
+    var pct = total > 0 ? Math.min(100, Math.round((bytes / total) * 100)) : 100;
+    var parts = [pct + ' %', formatBytes(bytes) + ' von ' + formatBytes(total)];
+    if (speed > 0) {
+      parts.push(formatBytes(speed) + '/s');
+      var eta = formatEta(total - bytes, speed);
+      if (eta) parts.push('noch ' + eta);
+    }
+    return parts.join(', ');
   }
 
   function renderIncoming(serverList) {
@@ -781,14 +825,14 @@
       var st = incomingState.get(t.id);
       var bytes = st && st.bytes ? st.bytes : (t.bytesTransferred || 0);
       var pct = t.totalBytes > 0 ? Math.min(100, Math.round((bytes / t.totalBytes) * 100)) : 100;
-      sigParts.push([t.id, t.state, t.mode, pct, Math.round(bytes / 65536), st && st.doneLocal ? 1 : 0, st && st.error ? st.error : '', st && st.nativeMode ? 1 : 0, st && st.downloads ? st.downloads.length : 0].join(':'));
+      sigParts.push([t.id, t.state, t.mode, pct, Math.round(bytes / 65536), t.completedFiles || 0, st && st.doneLocal ? 1 : 0, st && st.error ? st.error : '', st && st.nativeMode ? 1 : 0, st && st.downloads ? st.downloads.length : 0].join(':'));
     });
     var sig = sigParts.join('|');
     if (sig === lastIncomingSig) return;
     lastIncomingSig = sig;
 
     card.hidden = totalItems === 0;
-    byId('incomingCount').textContent = String(totalItems);
+    byId('incomingCount').textContent = totalItems ? String(totalItems) : '';
     if (totalItems === 0) { list.innerHTML = ''; return; }
     list.innerHTML = '';
 
@@ -800,11 +844,7 @@
       var title = document.createElement('span');
       title.className = 'xtitle';
       title.textContent = 'Text von ' + msg.fromName;
-      var badge = document.createElement('span');
-      badge.className = 'pill ok';
-      badge.textContent = 'Text / Notiz';
       head.appendChild(title);
-      head.appendChild(badge);
       item.appendChild(head);
 
       var body = document.createElement('div');
@@ -856,24 +896,24 @@
       title.className = 'xtitle';
       title.textContent = 'Von ' + t.fromName + ' (' + formatBytes(t.totalBytes) + ')';
       var bInfo = (t.state === 'done' || (st && st.doneLocal))
-        ? { cls: 'pill ok', text: '✓ Empfangen' }
+        ? { cls: 'xstate ok', text: 'Empfangen' }
         : (t.state === 'cancelled' || t.state === 'declined' || (st && st.error))
-          ? { cls: 'pill bad', text: (st && st.error) ? st.error : 'Abgebrochen' }
+          ? { cls: 'xstate bad', text: (st && st.error) ? st.error : 'Abgebrochen' }
           : (t.state === 'pending')
-            ? { cls: 'pill warn', text: 'Eingehende Dateien' }
-            : modeBadge(t.mode);
-      var badge = document.createElement('span');
-      badge.className = bInfo.cls;
-      badge.textContent = bInfo.text;
+            ? { cls: 'xstate warn', text: 'Anfrage' }
+            : modeLabel(t.mode);
+      var stEl = document.createElement('span');
+      stEl.className = bInfo.cls;
+      stEl.textContent = bInfo.text;
       head.appendChild(title);
-      head.appendChild(badge);
+      head.appendChild(stEl);
       item.appendChild(head);
 
       var ul = document.createElement('ul');
       ul.className = 'xfiles';
       t.files.forEach(function (f) {
         var li = document.createElement('li');
-        li.textContent = f.name + ' · ' + formatBytes(f.size);
+        li.textContent = f.name + ' (' + formatBytes(f.size) + ')';
         ul.appendChild(li);
       });
       item.appendChild(ul);
@@ -896,7 +936,6 @@
         item.appendChild(row);
       } else if ((t.state === 'accepted' || t.state === 'transferring') && !(st && st.doneLocal) && !(st && st.error)) {
         var bytes = st && st.bytes ? st.bytes : (t.bytesTransferred || 0);
-        var pct = t.totalBytes > 0 ? Math.min(100, Math.round((bytes / t.totalBytes) * 100)) : 100;
         var prog = document.createElement('progress');
         prog.max = Math.max(1, t.totalBytes);
         prog.value = bytes;
@@ -904,13 +943,12 @@
 
         var detail = document.createElement('div');
         detail.className = 'muted';
-        var speedTxt = (st && st.speed > 0) ? (' · ' + formatBytes(st.speed) + '/s') : '';
-        detail.textContent = pct + ' % · ' + formatBytes(bytes) + ' / ' + formatBytes(t.totalBytes) + speedTxt;
+        detail.textContent = progressLine(bytes, t.totalBytes, st ? st.speed : 0);
         item.appendChild(detail);
 
         var actions = document.createElement('div');
         actions.className = 'row';
-        actions.style.marginTop = '7px';
+        actions.style.marginTop = '8px';
         if (st && st.nativeMode) {
           t.files.forEach(function (f, i) {
             var a = document.createElement('a');
@@ -984,25 +1022,24 @@
       head.className = 'xhead';
       var title = document.createElement('span');
       title.className = 'xtitle';
-      title.textContent = 'An ' + t.toName + ' · ' + (t.files.length === 1 ? t.files[0].name : (t.files.length + ' Dateien')) + ' (' + formatBytes(t.totalBytes) + ')';
+      title.textContent = 'An ' + t.toName + ': ' + (t.files.length === 1 ? t.files[0].name : (t.files.length + ' Dateien')) + ' (' + formatBytes(t.totalBytes) + ')';
 
       var bInfo;
-      if (t.state === 'done' || (st && st.doneLocal)) bInfo = { cls: 'pill ok', text: '✓ Übertragen' };
-      else if (t.state === 'declined') bInfo = { cls: 'pill warn', text: 'Abgelehnt' };
-      else if (t.state === 'cancelled' || (st && st.error)) bInfo = { cls: 'pill bad', text: (st && st.error) ? st.error : 'Abgebrochen' };
-      else if (t.state === 'pending') bInfo = { cls: 'pill warn', text: 'Warte auf Annahme…' };
-      else bInfo = modeBadge(t.mode);
+      if (t.state === 'done' || (st && st.doneLocal)) bInfo = { cls: 'xstate ok', text: 'Übertragen' };
+      else if (t.state === 'declined') bInfo = { cls: 'xstate warn', text: 'Abgelehnt' };
+      else if (t.state === 'cancelled' || (st && st.error)) bInfo = { cls: 'xstate bad', text: (st && st.error) ? st.error : 'Abgebrochen' };
+      else if (t.state === 'pending') bInfo = { cls: 'xstate warn', text: 'Warte auf Annahme…' };
+      else bInfo = modeLabel(t.mode);
 
-      var badge = document.createElement('span');
-      badge.className = bInfo.cls;
-      badge.textContent = bInfo.text;
+      var stEl = document.createElement('span');
+      stEl.className = bInfo.cls;
+      stEl.textContent = bInfo.text;
       head.appendChild(title);
-      head.appendChild(badge);
+      head.appendChild(stEl);
       item.appendChild(head);
 
       if ((t.state === 'accepted' || t.state === 'transferring') && !(st && st.doneLocal) && !(st && st.error)) {
         var bytes = st && st.bytes ? st.bytes : (t.bytesTransferred || 0);
-        var pct = t.totalBytes > 0 ? Math.min(100, Math.round((bytes / t.totalBytes) * 100)) : 100;
         var prog = document.createElement('progress');
         prog.max = Math.max(1, t.totalBytes);
         prog.value = bytes;
@@ -1010,14 +1047,13 @@
 
         var detail = document.createElement('div');
         detail.className = 'muted';
-        var speedTxt = (st && st.speed > 0) ? (' · ' + formatBytes(st.speed) + '/s') : '';
-        detail.textContent = pct + ' % · ' + formatBytes(bytes) + ' / ' + formatBytes(t.totalBytes) + speedTxt;
+        detail.textContent = progressLine(bytes, t.totalBytes, st ? st.speed : 0);
         item.appendChild(detail);
       }
 
       var row = document.createElement('div');
       row.className = 'row';
-      row.style.marginTop = '7px';
+      row.style.marginTop = '8px';
       if (t.state === 'pending' || t.state === 'accepted' || t.state === 'transferring') {
         var cancelBtn = document.createElement('button');
         cancelBtn.type = 'button';
@@ -1105,7 +1141,7 @@
       latestOutgoing = latestOutgoing.concat(created);
       renderOutgoing(latestOutgoing);
       schedulePoll(POLL_FAST_MS);
-      showToast(created.length > 1 ? ('An ' + created.length + ' Geräte gesendet') : 'Anfrage gesendet — warte auf Annahme');
+      showToast(created.length > 1 ? ('An ' + created.length + ' Geräte gesendet') : 'Anfrage gesendet');
     }).catch(function (err) {
       showToast(err.message || 'Senden fehlgeschlagen', true);
       renderStagedFiles();
@@ -1144,13 +1180,9 @@
     byId('textPane').hidden = isFiles;
   }
 
-  // --- Adaptive polling (250ms active / 1800ms idle / 15s gentle background heartbeat) ---
-
   function setOnlineUi(online, label) {
     byId('statusDot').className = online ? 'dot' : 'dot off';
-    var badge = byId('statusBadge');
-    badge.className = online ? 'pill ok' : 'pill warn';
-    badge.textContent = label || (online ? 'Im WLAN sichtbar' : 'Verbinde neu…');
+    byId('statusText').textContent = label || (online ? 'Online' : 'Verbinde neu…');
   }
 
   function schedulePoll(ms) {
@@ -1164,7 +1196,7 @@
     ensureJoined().then(function (me) {
       return api('poll', { peer: me.peer, token: me.token });
     }).then(function (data) {
-      setOnlineUi(true, 'Im WLAN sichtbar');
+      setOnlineUi(true, 'Online');
       peers = data.peers || [];
       renderPeers();
 
@@ -1196,8 +1228,8 @@
         return;
       }
       if (err && err.status === 403) {
-        setOnlineUi(false, 'Nur im lokalen WLAN');
-        showToast(err.message || 'Nur im lokalen WLAN verfügbar', true);
+        setOnlineUi(false, 'Nur lokal erreichbar');
+        showToast(err.message || 'Nur im lokalen Netzwerk erreichbar', true);
         return;
       }
       setOnlineUi(false, 'Verbinde neu…');
@@ -1228,18 +1260,15 @@
       authedApi('rename', function (me) { return { peer: me.peer, token: me.token, name: next }; }).then(function (res) {
         selfPeer.name = res.name;
         byId('selfName').textContent = res.name;
-        showToast('Gerätename gespeichert');
+        showToast('Name gespeichert');
       }).catch(function (err) {
         showToast(err.message || 'Umbenennen fehlgeschlagen', true);
       });
     };
 
     byId('selectAllBtn').onclick = function () {
-      if (selectedPeerIds.size === peers.length) {
-        selectedPeerIds.clear();
-      } else {
-        peers.forEach(function (p) { selectedPeerIds.add(p.id); });
-      }
+      if (selectedPeerIds.size === peers.length) selectedPeerIds.clear();
+      else peers.forEach(function (p) { selectedPeerIds.add(p.id); });
       lastPeersSig = '';
       renderPeers();
     };

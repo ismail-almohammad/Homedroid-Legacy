@@ -44,8 +44,8 @@ try {
   --k-audio-bg: color-mix(in srgb, var(--k-audio) 14%, var(--surface)); --k-archive-bg: color-mix(in srgb, var(--k-archive) 14%, var(--surface));
   --chart-1: var(--accent); --chart-2: var(--ok); --chart-3: var(--warn); --chart-4: var(--bad);
 }
-:root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fafbfc; --line: #e3e6eb; --line-2: #7d879a; --text: #15171c; --text-2: #4b5261; --muted: #596375; --accent: #4f46e5; --on-accent: #ffffff; --ok: #137035; --warn: #a84b08; --bad: #c62828; --on-danger: #ffffff; --code: #f1f3f6; --term-bg: #16181d; --term-fg: #e8eaf0; }
-[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #101114; --surface: #18191e; --surface-2: #1e2026; --line: #30333d; --line-2: #6b7485; --text: #f0f1f5; --text-2: #b4bac6; --muted: #a0a8b8; --accent: #a6a2ff; --on-accent: #0a0d14; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --on-danger: #101114; --code: #10131a; --term-bg: #101114; --term-fg: #f0f1f5; }
+:root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f5f4f0; --surface: #ffffff; --surface-2: #efede8; --line: #dfdcd4; --line-2: #767268; --text: #1a1917; --text-2: #4b4842; --muted: #5c5952; --accent: #1d4e78; --on-accent: #ffffff; --ok: #1f6342; --warn: #8f5309; --bad: #a8332a; --on-danger: #ffffff; --code: #eceae3; --term-bg: #181816; --term-fg: #eeece6; }
+[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #131312; --surface: #1b1b19; --surface-2: #242421; --line: #31312c; --line-2: #77746b; --text: #eeece6; --text-2: #bab7ae; --muted: #a3a097; --accent: #7aaad6; --on-accent: #0c1722; --ok: #5db386; --warn: #e0ad52; --bad: #e37b71; --on-danger: #131312; --code: #10100f; --term-bg: #10100f; --term-fg: #eeece6; }
 [data-skin="oled"] { color-scheme: dark; --bg: #000000; --surface: #0b0b0d; --surface-2: #111114; --line: #25262c; --line-2: #6c6f7a; --text: #e8e9ee; --text-2: #aeb2bd; --muted: #9a9fac; --accent: #8cb4ff; --on-accent: #000000; --ok: #4ade80; --warn: #fbbf24; --bad: #ff7b7b; --on-danger: #000000; --code: #050506; --term-bg: #000000; --term-fg: #e8e9ee; }
 [data-skin="midnight"] { color-scheme: dark; --bg: #0a0f1f; --surface: #111a33; --surface-2: #16213f; --line: #26335a; --line-2: #6c7ba6; --text: #e9eeff; --text-2: #b3bfe0; --muted: #9eacd1; --accent: #7fa6ff; --on-accent: #06102a; --ok: #5be0a0; --warn: #ffc24d; --bad: #ff8585; --on-danger: #0a0f1f; --code: #0b1226; --term-bg: #0a0f1f; --term-fg: #e9eeff; }
 [data-skin="forest"] { color-scheme: dark; --bg: #0d1411; --surface: #141f1a; --surface-2: #19281f; --line: #28392f; --line-2: #6d8a78; --text: #e8f2ec; --text-2: #b0c6b8; --muted: #9bb2a3; --accent: #6fdc9a; --on-accent: #06180e; --ok: #6fdc9a; --warn: #f2c04b; --bad: #ff8a80; --on-danger: #0d1411; --code: #0a100d; --term-bg: #0a100d; --term-fg: #e8f2ec; }
@@ -306,20 +306,27 @@ dialog[open] { animation: pop .14s var(--ease); }
 
 /* Login */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-.login-stack { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
-.login .card { width: 100%; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
-.login .brand { padding: 0; font-size: calc(20px * var(--fs)); }
-.login .card.login-quick { width: 100%; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.login-quick-title { font-size: calc(12px * var(--fs)); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.quick-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-decoration: none; transition: border-color .14s, background .14s; }
-.quick-btn:hover { border-color: var(--accent); background: var(--accent-soft); text-decoration: none; }
-.quick-btn-ico { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
-.quick-btn-ico svg.i { width: 18px; height: 18px; }
-.quick-btn-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
-.quick-btn-txt strong { font-size: calc(14px * var(--fs)); font-weight: 650; color: var(--text); }
-.quick-btn-txt span { font-size: calc(12px * var(--fs)); color: var(--muted); }
-.quick-btn-chev { color: var(--muted); flex: none; }
-.login .brand img { width: 40px; height: 40px; }
+.login-stack { width: min(392px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.login .card { width: 100%; padding: 24px; display: flex; flex-direction: column; gap: 15px; }
+.login .brand { padding: 0; font-size: calc(19px * var(--fs)); }
+.login .card.login-apps { width: 100%; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+.login-apps-head { font-size: calc(11.5px * var(--fs)); font-weight: 650; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.app-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.app-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 92px; padding: 12px 6px 11px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-decoration: none; text-align: center; transition: border-color .14s, background .14s, transform .12s; }
+.app-tile:hover { border-color: var(--accent); background: var(--hover); text-decoration: none; transform: translateY(-1px); }
+.app-tile:active { transform: translateY(0); }
+.app-tile svg { width: 34px; height: 34px; display: block; flex: none; }
+.app-tile-name { font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--text); line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login .brand img { width: 36px; height: 36px; }
+@media (max-width: 480px) {
+  .login { padding: 14px 12px; align-items: start; padding-top: 28px; }
+  .login .card { padding: 20px 18px; }
+  .login .card.login-apps { padding: 14px 14px 16px; }
+  .login input[type="password"] { font-size: 16px; min-height: 44px; }
+  .login button[type="submit"] { min-height: 44px; }
+  .app-grid { gap: 8px; }
+  .app-tile { min-height: 88px; padding: 11px 4px 10px; }
+}
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 /* IPCam and settings use the dashboard's shared cards, fields and buttons. */
@@ -1147,6 +1154,7 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
   <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-flow" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6h4a4 4 0 0 1 4 4M7 18h4a4 4 0 0 0 4-4"/></symbol>
   <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
 </svg>
 
 <div id="loginView" class="login hidden">
@@ -1156,27 +1164,38 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
       <div class="muted">Enter the dashboard password shown in the Homedroid app on your phone.</div>
       <label class="field">Password<input id="password" type="password" autocomplete="current-password" required></label>
       <div id="loginError" class="hint" style="color:var(--bad)"></div>
-      <button class="btn primary" type="submit" style="height:38px">Log in</button>
+      <button class="btn primary" type="submit" style="height:40px">Log in</button>
     </form>
-    <div class="card login-quick" id="loginQuickAccess" aria-label="Lokaler Schnellzugriff ohne Anmeldung">
-      <div class="login-quick-title">Lokaler Schnellzugriff · ohne Anmeldung</div>
-      <a class="quick-btn" id="loginCloudLink" href="http://192.168.0.250:8085/">
-        <span class="quick-btn-ico" aria-hidden="true"><svg class="i"><use href="#i-cloud"/></svg></span>
-        <span class="quick-btn-txt">
-          <strong>SmartHome Cloud</strong>
-          <span>Dateien, Fotos, Videos &amp; SD-Karte</span>
-        </span>
-        <svg class="i quick-btn-chev" aria-hidden="true"><use href="#i-chev-right"/></svg>
-      </a>
-      <a class="quick-btn" id="loginDropLink" href="/drop/">
-        <span class="quick-btn-ico" aria-hidden="true"><svg class="i"><use href="#i-flow"/></svg></span>
-        <span class="quick-btn-txt">
-          <strong>P2P Direkt-Tausch</strong>
-          <span>Einfach auf 2+ Geräten öffnen · ohne Link &amp; Code</span>
-        </span>
-        <svg class="i quick-btn-chev" aria-hidden="true"><use href="#i-chev-right"/></svg>
-      </a>
-    </div>
+    <section class="card login-apps" id="loginQuickAccess" aria-label="Apps">
+      <div class="login-apps-head">Apps</div>
+      <div class="app-grid">
+        <a class="app-tile" id="loginCloudLink" href="http://192.168.0.250:8085/">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M4 10.5A3.5 3.5 0 0 1 7.5 7H14l2.8 3H28.5A3.5 3.5 0 0 1 32 13.5v13A3.5 3.5 0 0 1 28.5 30h-21A3.5 3.5 0 0 1 4 26.5z" fill="#b97828"/>
+            <rect x="8" y="11" width="20" height="5" rx="1.5" fill="#f3dfc0"/>
+            <path d="M4 14.5A2.5 2.5 0 0 1 6.5 12h23A2.5 2.5 0 0 1 32 14.5v12A3.5 3.5 0 0 1 28.5 30h-21A3.5 3.5 0 0 1 4 26.5z" fill="#d4943a"/>
+          </svg>
+          <span class="app-tile-name">Dateien</span>
+        </a>
+        <a class="app-tile" id="loginDropLink" href="/drop/">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect x="3" y="3" width="30" height="30" rx="7" fill="#1d4e78"/>
+            <path d="M11 14h14m0 0-4-4m4 4-4 4M25 22H11m0 0 4-4m-4 4 4 4" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          </svg>
+          <span class="app-tile-name">Austausch</span>
+        </a>
+        <a class="app-tile" id="loginCalendarLink" href="/calendar/">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect x="4" y="6" width="28" height="26" rx="5.5" fill="#ffffff" stroke="#d5d1c7" stroke-width="1.4"/>
+            <path d="M4 11.5A5.5 5.5 0 0 1 9.5 6h17A5.5 5.5 0 0 1 32 11.5V14H4z" fill="#a8332a"/>
+            <rect x="11" y="3" width="2.8" height="6" rx="1.4" fill="#65625b"/>
+            <rect x="22.2" y="3" width="2.8" height="6" rx="1.4" fill="#65625b"/>
+            <text id="loginCalDay" x="18" y="27" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1a1917" font-family="system-ui,sans-serif">8</text>
+          </svg>
+          <span class="app-tile-name">Kalender</span>
+        </a>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -1198,8 +1217,9 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
         <!-- Pipelines live inside each deployment (Deployments, Pipelines tab); a top-level slot stays free: href="#pipelines" data-tab="pipelines" -->
       </div></div>
       <div class="ng" data-group="data"><div class="nav-group" id="ng-data">Files &amp; Data</div><div class="ng-items" role="group" aria-labelledby="ng-data">
-        <a class="nav-ext" id="navCloudLink" href="http://192.168.0.250:8085/"><svg class="i" aria-hidden="true"><use href="#i-cloud"/></svg><span class="nav-label">SmartHome Cloud</span></a>
-        <a class="nav-ext" id="navDropLink" href="/drop/"><svg class="i" aria-hidden="true"><use href="#i-flow"/></svg><span class="nav-label">P2P Direkt-Tausch</span></a>
+        <a class="nav-ext" id="navCloudLink" href="http://192.168.0.250:8085/"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="nav-label">Dateien</span></a>
+        <a class="nav-ext" id="navDropLink" href="/drop/"><svg class="i" aria-hidden="true"><use href="#i-flow"/></svg><span class="nav-label">Austausch</span></a>
+        <a class="nav-ext" id="navCalendarLink" href="/calendar/"><svg class="i" aria-hidden="true"><use href="#i-cal"/></svg><span class="nav-label">Kalender</span></a>
         <a class="nav-ext" id="directShareLink" href="/share/" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="nav-label"></span></a>
         <a title="Files" href="#files" data-tab="files"><svg class="i"><use href="#i-folder"/></svg><span class="nav-label">Files</span></a>
         <a title="Databases" href="#databases" data-tab="databases"><svg class="i"><use href="#i-db"/></svg><span class="nav-label">Databases</span></a>
@@ -1868,8 +1888,8 @@ addEventListener('scroll', closeMenu, true);
 // tests/dashboard-prefs.test.cjs can run it on its own. Rendering is in "Appearance" below.
 const PREFS_V = 1, PREFS_MAX_BYTES = 256 * 1024;
 const SKINS = [
-  {id: 'homedroid-dark', name: 'Homedroid Dark', dark: true, bg: '#101114', surface: '#18191e', text: '#f0f1f5', accent: '#a6a2ff'},
-  {id: 'homedroid-light', name: 'Homedroid Light', dark: false, bg: '#f6f7f9', surface: '#ffffff', text: '#15171c', accent: '#4f46e5'},
+  {id: 'homedroid-dark', name: 'Homedroid Dark', dark: true, bg: '#131312', surface: '#1b1b19', text: '#eeece6', accent: '#7aaad6'},
+  {id: 'homedroid-light', name: 'Homedroid Light', dark: false, bg: '#f5f4f0', surface: '#ffffff', text: '#1a1917', accent: '#1d4e78'},
   {id: 'oled', name: 'OLED Black', dark: true, bg: '#000000', surface: '#0b0b0d', text: '#e8e9ee', accent: '#8cb4ff'},
   {id: 'midnight', name: 'Midnight Blue', dark: true, bg: '#0a0f1f', surface: '#111a33', text: '#e9eeff', accent: '#7fa6ff'},
   {id: 'forest', name: 'Forest', dark: true, bg: '#0d1411', surface: '#141f1a', text: '#e8f2ec', accent: '#6fdc9a'},
@@ -2366,6 +2386,8 @@ $('#loginForm').onsubmit = async e => {
     const navCloud = $('#navCloudLink');
     if (navCloud) navCloud.href = cloudUrl;
   }
+  const calDay = $('#loginCalDay');
+  if (calDay) calDay.textContent = String(new Date().getDate());
 }
 
 function noteJob(job) {

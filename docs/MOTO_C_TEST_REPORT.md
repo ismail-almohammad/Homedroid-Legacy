@@ -180,6 +180,30 @@ Added pre-login quick-access buttons on `:8800` (**SmartHome Cloud** `:8085` + *
 - **Live Device State:** **`524 / 907 MB` RAM free** (`20 MB` ZRAM), **`22 °C`**, `dufs` (`1.27 MB`) + `proot` (`1.63 MB`) = `2.90 MB` RSS, `0` extra processes, **`0` logcat errors**.
 - **Release Artifact (`v1.0.0-legacy.5`):** `homedroid-legacy-1.0.0-legacy.5-armeabi-v7a.apk` (`43,840,811` bytes / `41.81 MB`), SHA-256 `213fa1b35e4c3b81096729a5d274d6bc65d29d81128e1c3f2e3244e05b76248b`; `169/169` Node.js tests PASS, `10/10` Gradle JVM suites PASS, `lintDebug` & `lintVitalRelease` 0 errors.
 
+---
+
+## 9. Humanized Design System, Shared Local Calendar, Mobile-First UX & Resumable Large-File Cloud (`v1.0.0-legacy.6`)
+
+- **Cohesive Human-Crafted Design System (Zero AI Slop):** Unified warm archival paper (`#f5f4f0`) / matte carbon (`#131312`) palette and steel-blue functional accent (`#1d4e78` / `#7aaad6`, WCAG AA verified across all 13 themes) across Portal, **Dateien** (`:8085`), **Austausch** (`/drop/`), and **Kalender** (`/calendar/`). Stripped purple/cyan gradients, pill clutter, and engineering-jargon footers.
+- **Pre-Login `Apps` Launcher (`dashboard.html`):** Clean 3-tile `Apps` grid directly beneath `#loginForm` with bespoke flat SVG logos + app names (**Dateien**, **Austausch**, **Kalender** with live day-of-month indicator) plus matching sidebar links.
+- **New Shared Local Calendar (`/calendar/`, `CalendarCore.kt`, `CalendarStore.kt`):** Zero extra processes, ~0 MB RAM, atomic JSON persistence (`calendar-events.json`), LAN-only without login (`403` from internet/Cloudflare), Month grid + 90-day Agenda view, multi-day & recurring events (`Wöchentlich`, `Monatlich`, `Jährlich`), categories, search, live `ETag` `304` sync, and RFC 5545 `.ics` export/import with deduplication.
+- **Mobile-First Support Across All 4 Apps (`390px` & `1280px`):** `>= 42–44px` tap targets, `16px` mobile inputs (no auto-zoom), horizontal scrollable category/folder bars, mobile colored calendar event dots, and verified `scrollWidth <= innerWidth` across every screen.
+- **Large-File Transfer Hardening & `Deploys.kt` Fix:** Lock-free 1s-throttled progress TTL refresh & 45s stream rendezvous in `LanDropCore`/`LanDrop`, smoothed moving-average speed + ETA + 150–200 ms throttled progress repaints, resumable 4 MiB chunked `PUT` + `HEAD` + `PATCH` (`X-Update-Range: append`) upload engine with 3× auto-retry and manual `Anhalten`/`Fortsetzen`/`Verwerfen` in **Dateien v6**, plus `Deploys.kt` fix honoring custom `start` commands on zero-dependency static binary deployments (`dufs`).
+
+### Real Motorola Moto C (`ZW3228HJW9`, Wi-Fi `192.168.0.250`) Verification (`v1.0.0-legacy.6`)
+
+| Check | Result | Measured Live Evidence |
+|---|---|---|
+| **Pre-Gzip & ETag 304 Assets** | PASS | `/drop/` `4.0 KB` (`304 OK`), `/drop/app.js` `10.8 KB` (`304 OK`), `/calendar/` `4.9 KB` (`304 OK`), `/calendar/app.js` `5.0 KB` (`304 OK`) — 24.6 KB total over wire. |
+| **Pre-Login `Apps` Launcher (Desktop `1280px` + Mobile `390px`)** | PASS | Visible without login; `Dateien` (`:8085/`), `Austausch` (`/drop/`), `Kalender` (`/calendar/`, live day `8`); `overflowX: false`, mobile `pwFontSize: 16px`, `submitH: 44px`. |
+| **Shared Calendar Live UI + API + ICS + Disk Persistence** | PASS | Created recurring timed event via mobile `390px` dialog -> survived full reload from disk (`calendar-events.json`), 4 mobile day dots, 13 occurrences in 90-day Agenda, `ETag 304`, `.ics` export + dedupe import (`added: 0, skipped: 2`), CSRF & `CF-Connecting-IP` blocked (`403`). |
+| **3-Browser Simultaneous P2P (`Austausch`) + `10 MB` Stream** | PASS | 3 live Chromium tabs auto-discovered with zero link/code; multi-device text delivered to all targets; `2.00 MB` WebRTC DataChannel file transferred in `1.006 s`; `10.00 MB` zero-GC stream fallback matched SHA-256 in `16.12 s` (`0 MB` disk buffer). |
+| **Dateien Cloud v6 Resumable `8 MiB` Upload (`PUT`+`HEAD`+`PATCH`)** | PASS | `PUT` 4 MiB -> `HEAD` (`Content-Length: 4194304`) -> `PATCH` (`X-Update-Range: append`) 4 MiB -> `GET` byte-exact SHA-256 in `7.15 s` (`1.12 MB/s`); mobile `390px` `overflowX: false`, `searchFontSize: 16px`, nav `44px`. |
+| **Post-Test Moto C RAM, CPU & Stability** | PASS | **`549 MiB` (`562,376 kB`) `MemAvailable`** (`531 / 907 MB` reported free), `1.2%` idle CPU, `22 °C`, `dufs` `1.47 MB` RSS, `0` Caddy processes, **`0` logcat errors**. |
+
+- **Release Artifact (`v1.0.0-legacy.6`):** `homedroid-legacy-1.0.0-legacy.6-armeabi-v7a.apk` (`43,860,017` bytes / `41.83 MB`), SHA-256 `4db848a1851ad32d882c85ef502e64fa2574c3b415d277a81f24fa61658f1a70`; `171/171` Node.js tests PASS (`tests/calendar.test.cjs` added), `59/59` targeted Gradle JVM tests across `11/11` suites PASS (`CalendarCoreTest` added), `lintDebug` & `lintVitalRelease` 0 errors.
+
+
 
 
 

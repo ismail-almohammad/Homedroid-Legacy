@@ -147,5 +147,21 @@ This document records all modifications made on top of upstream [sudiptacmd/home
   - Stripped link-sharing UI from `/drop/` (down to `3.9 KB` gzipped HTML) and added multi-device selection + 1-tap `Alle auswählen` simultaneous broadcast for 2+ open devices, plus logged-in sidebar links to SmartHome Cloud and `/drop/`.
   - Extended `LanDropCore.isLocalRequest()` to accept directly attached Wi-Fi/Ethernet CIDRs (`shareNetworks()`, e.g. ISP global IPv6 `/64` LAN prefixes), raised `PEER_TTL_MS` to `60 s` with `15 s` background heartbeats & silent `404` auto-rejoin for Android Gallery picks, added `FileReader` `Blob.arrayBuffer()` + `oniceconnectionstatechange` fallbacks for Chrome < 76, and pre-warmed `/drop/` gzip assets on startup.
 
+---
+
+## 9. Humanized Design System, Shared Local Calendar, Mobile-First UX & Resumable Large-File Cloud (`v1.0.0-legacy.6`)
+
+- **Shared Local Calendar (`CalendarCore.kt`, `CalendarStore.kt`, `Dashboard.kt`, `assets/calendar.html`, `assets/calendar.js`):**
+  - Pure-JVM calendar engine embedded inside the existing `:8800` HTTP server (**0 extra processes**, atomic temp+rename JSON persistence to `calendar-events.json`, LAN-only without login via `LanDropCore.isLocalRequest()`, CSRF header check, `ETag` `304 Not Modified` sync, leap-year date validation, multi-day + weekly/monthly/yearly recurrence, and RFC 5545 `.ics` export & deduplicating import).
+  - Pre-warmed Level-9 gzip assets (`/calendar/` `4.9 KB`, `/calendar/app.js` `5.0 KB`) with `ETag` `304`.
+- **Cohesive Human-Crafted UI & Mobile Parity (`dashboard.html`, `drop.html`, `drop.js`, `calendar.html`, `calendar.js`):**
+  - Replaced AI-slop indigo/cyan gradients and middot buzzword footers with a unified warm archival paper (`#f5f4f0`) / matte carbon (`#131312`) palette and WCAG-AA steel-blue accent (`#1d4e78` / `#7aaad6`) across default dashboard themes and all standalone local apps.
+  - Replaced the pre-login quick-access box under `#loginForm` with a clean 3-tile **`Apps`** launcher (`Dateien`, `Austausch`, `Kalender` with flat bespoke SVG marks and live day-of-month indicator) and matching sidebar entries.
+  - Enforced first-class mobile usability (`390px` viewport): `>= 42–44px` tap targets, `16px` mobile inputs to avoid zoom, horizontal scrollable filter/folder strips, mobile dot indicators on calendar day cells, and zero horizontal overflow across all four surfaces.
+- **Large-File Transfer Hardening & Custom Binary Deploy Fix (`LanDropCore.kt`, `LanDrop.kt`, `drop.js`, `Deploys.kt`):**
+  - Added lock-free 1s-throttled `@Volatile until` TTL extension during streaming, increased rendezvous timeout to `45 s` and active/idle stream timeouts (`300 s` / `90 s`), added automatic `408` retry, smoothed moving-average speed + ETA, and throttled `150 ms` progress updates.
+  - Fixed `Deploys.spec()` (`if (st.runtime == "static" && d.start.isBlank())`) so zero-dependency custom binary deployments with an explicit `start` command (such as ARMv7 `dufs` SmartHome Cloud v6 with 4 MiB resumable `PUT` + `HEAD` + `PATCH X-Update-Range: append` uploads) run directly without installing Node/Python/Go.
+
+
 
 
