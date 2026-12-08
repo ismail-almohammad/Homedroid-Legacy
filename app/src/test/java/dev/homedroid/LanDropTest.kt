@@ -41,6 +41,35 @@ class LanDropTest {
         assertFalse(LanDropCore.isLocalRequest("192.168.0.42", mapOf("cf-connecting-ip" to "192.168.0.42")))
         assertFalse(LanDropCore.isLocalRequest("127.0.0.1", mapOf("cf-connecting-ip" to "203.0.113.5")))
         assertFalse(LanDropCore.isLocalRequest("127.0.0.1", mapOf("x-forwarded-for" to "192.168.0.5, 203.0.113.9")))
+
+        // Directly attached ISP IPv6 LAN subnet (e.g. Vodafone /64) is allowed; unrelated global IPv6 is rejected
+        val lan = listOf(FirewallCore.parseCidr("2a02:908:1082:5900::/64")!!)
+        assertTrue(LanDropCore.isLocalRequest("2a02:908:1082:5900::42", emptyMap(), lan))
+        assertFalse(LanDropCore.isLocalRequest("2a02:908:1082:5901::42", emptyMap(), lan))
+        assertFalse(LanDropCore.isLocalRequest("2a02:908:1082:5900::42", mapOf("cf-connecting-ip" to "2a02:908:1082:5900::42"), lan))
+    }
+
+    @Test fun threeDevicesDiscoverAndBroadcastFilesWithoutLinksOrCodes() {
+        val core = LanDropCore()
+        val pc = core.handle("join", JSONObject().put("name", "PC").put("kind", "computer"), "192.168.0.10")
+        val phone = core.handle("join", JSONObject().put("name", "Handy").put("kind", "phone"), "192.168.0.20")
+        val tablet = core.handle("join", JSONObject().put("name", "Tablet").put("kind", "tablet"), "192.168.0.30")
+
+        // Every device sees the other two automatically
+        assertEquals(2, core.handle("poll", authOf(pc), "192.168.0.10").getJSONArray("peers").length())
+        assertEquals(2, core.handle("poll", authOf(phone), "192.168.0.20").getJSONArray("peers").length())
+        assertEquals(2, core.handle("poll", authOf(tablet), "192.168.0.30").getJSONArray("peers").length())
+
+        // PC sends the same file to both Phone and Tablet simultaneously
+        val files = JSONArray().put(JSONObject().put("name", "bild.jpg").put("size", 1024L).put("mime", "image/jpeg"))
+        val t1 = core.handle("offer", authOf(pc).put("to", phone.getString("peer")).put("files", files).put("canWebrtc", true), "192.168.0.10")
+            .getJSONObject("transfer")
+        val t2 = core.handle("offer", authOf(pc).put("to", tablet.getString("peer")).put("files", files).put("canWebrtc", true), "192.168.0.10")
+            .getJSONObject("transfer")
+        assertNotEquals(t1.getString("id"), t2.getString("id"))
+
+        assertEquals(1, core.handle("poll", authOf(phone), "192.168.0.20").getJSONArray("incoming").length())
+        assertEquals(1, core.handle("poll", authOf(tablet), "192.168.0.30").getJSONArray("incoming").length())
     }
 
     @Test fun zeroCodeDiscoveryRenameAndExpiry() {

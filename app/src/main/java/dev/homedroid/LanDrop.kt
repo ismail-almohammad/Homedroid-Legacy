@@ -10,10 +10,13 @@ import java.net.URLEncoder
  * HTTP adapter for [LanDropCore] (`/api/drop/...`).
  * Strictly restricted to local LAN / loopback addresses — never reachable from public internet.
  */
-class LanDrop(private val core: LanDropCore = LanDropCore()) {
+class LanDrop(
+    private val core: LanDropCore = LanDropCore(),
+    private val lanNetworks: () -> List<Cidr> = { emptyList() },
+) {
 
     fun handle(r: Request): Response {
-        if (!LanDropCore.isLocalRequest(r.remote, r.headers)) {
+        if (!LanDropCore.isLocalRequest(r.remote, r.headers, lanNetworks())) {
             return error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
         }
         val action = r.path.removePrefix("$API/")

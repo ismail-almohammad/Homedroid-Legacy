@@ -595,7 +595,7 @@ class LanDropCore(
         const val WEBRTC_MAX_BYTES = 64L * 1024 * 1024       // 64 MiB (safe for plain-HTTP browser Blob)
         const val PIPE_CHUNK_BYTES = 64 * 1024               // 64 KB zero-GC reusable chunks
         const val PIPE_QUEUE_SLOTS = 2                       // max 128 KB fixed RAM per active stream
-        const val PEER_TTL_MS = 20_000L
+        const val PEER_TTL_MS = 60_000L
         const val TRANSFER_IDLE_MS = 60_000L
         const val TRANSFER_ACTIVE_MS = 120_000L
         const val DONE_TTL_MS = 15_000L
@@ -622,18 +622,27 @@ class LanDropCore(
         ).map { FirewallCore.parseCidr(it)!! }
 
         /**
-         * Strictly local-LAN / loopback enforcement. Blocks Cloudflare tunnels, public IPs,
-         * and reverse-proxied public addresses so P2P drop is NEVER reachable from the internet.
+         * Strictly local-LAN / loopback enforcement. Allows RFC1918, IPv6 ULA/link-local,
+         * loopback, and any directly attached Wi-Fi/Ethernet subnet (e.g. ISP IPv6 LAN /64).
+         * Blocks Cloudflare tunnels, public IPs, and reverse-proxied external clients.
          */
-        fun isLocalRequest(remote: String, headers: Map<String, String>): Boolean {
+        fun isLocalRequest(
+            remote: String,
+            headers: Map<String, String>,
+            lanNetworks: List<Cidr> = emptyList(),
+        ): Boolean {
             if ("cf-connecting-ip" in headers) return false
             val ip = FirewallCore.parseIp(remote) ?: return false
+            fun allowed(addr: ByteArray): Boolean =
+                FirewallCore.loopback(addr) ||
+                    PRIVATE_CIDRS.any { it.contains(addr) } ||
+                    lanNetworks.any { it.contains(addr) }
             if (FirewallCore.loopback(ip)) {
                 val forwarded = headers["x-forwarded-for"]?.substringAfterLast(',')?.trim() ?: return true
                 val real = FirewallCore.parseIp(forwarded) ?: return false
-                return FirewallCore.loopback(real) || PRIVATE_CIDRS.any { it.contains(real) }
+                return allowed(real)
             }
-            return PRIVATE_CIDRS.any { it.contains(ip) }
+            return allowed(ip)
         }
 
         fun cleanName(raw: String): String =

@@ -8,27 +8,25 @@
   var WEBRTC_LOW_WATER = 256 * 1024;
   var POLL_IDLE_MS = 1800;
   var POLL_FAST_MS = 250;
+  var POLL_BG_MS = 15000;
   var NAME_KEY = 'smarthome_drop_device_name';
   var CAN_WEBRTC = typeof RTCPeerConnection === 'function';
 
   var selfPeer = null;
   var peers = [];
-  var selectedPeerId = null;
+  var selectedPeerIds = new Set();
   var stagedFiles = [];
-  var activeTab = 'files';
   var pollTimer = null;
   var stopped = false;
   var toastTimer = null;
 
-  // Map<transferId, {files: File[], pc?, dc?, xhr?, fallbackTimer?, startedMode?, bytes, speed, startAt, doneLocal?, error?}>
   var outgoingState = new Map();
-  // Map<transferId, {pc?, dc?, fallbackTimer?, startedMode?, bytes, speed, startAt, downloads?: [{name, url, size}], dismissed?, doneLocal?, error?, nativeTriggered?: Set}>
   var incomingState = new Map();
-  // Incoming text messages retained in browser UI until user dismisses them
   var receivedTexts = [];
   var seenTextIds = new Set();
   var dismissedTransferIds = new Set();
-
+  var latestIncoming = [];
+  var latestOutgoing = [];
   var lastPeersSig = '';
   var lastIncomingSig = '';
   var lastOutgoingSig = '';
@@ -37,17 +35,17 @@
 
   function formatBytes(n) {
     if (!Number.isFinite(n) || n <= 0) return '0 B';
-    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'];
     var i = 0;
     var v = n;
-    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-    return (i === 0 ? Math.round(v) : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)) + ' ' + units[i];
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (i === 0 ? Math.round(v) : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)) + ' ' + u[i];
   }
 
   function detectDevice() {
     var ua = navigator.userAgent || '';
     var kind = 'browser';
-    var label = 'Browser';
+    var label = 'Gerät';
     if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
       kind = 'tablet'; label = 'iPad';
     } else if (/iPhone/i.test(ua)) {
@@ -67,13 +65,23 @@
     return { kind: kind, name: saved || label };
   }
 
+  function readBlobBuffer(blob) {
+    if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('Datei konnte nicht gelesen werden')); };
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+
   function showToast(msg, bad) {
     var el = byId('toast');
     el.textContent = msg;
     el.className = bad ? 'toast bad' : 'toast';
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 3200);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 3000);
   }
 
   function copyText(str) {
@@ -89,7 +97,6 @@
     ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
     ta.style.top = '-9999px';
-    ta.style.left = '-9999px';
     document.body.appendChild(ta);
     ta.select();
     ta.setSelectionRange(0, str.length);
@@ -102,10 +109,7 @@
   function api(action, body, opts) {
     var init = {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Homedroid-Request': '1',
-      },
+      headers: { 'Content-Type': 'application/json', 'X-Homedroid-Request': '1' },
       body: JSON.stringify(body || {}),
     };
     if (opts && opts.keepalive) init.keepalive = true;
@@ -121,14 +125,34 @@
     });
   }
 
+  function ensureJoined() {
+    if (selfPeer) return Promise.resolve(selfPeer);
+    return api('join', detectDevice()).then(function (joined) {
+      selfPeer = joined;
+      byId('selfName').textContent = joined.name;
+      return joined;
+    });
+  }
+
+  // Silently re-joins if a phone spent >60s in Gallery/background before tapping Send/Accept
+  function authedApi(action, buildBody) {
+    return ensureJoined().then(function (me) {
+      return api(action, buildBody(me)).catch(function (err) {
+        if (err && err.status === 404 && String(err.message || '').indexOf('abgelaufen') >= 0) {
+          selfPeer = null;
+          return ensureJoined().then(function (fresh) {
+            return api(action, buildBody(fresh));
+          });
+        }
+        throw err;
+      });
+    });
+  }
+
   function deviceSvg(kind) {
-    if (kind === 'phone') {
-      return '<svg class="icon-svg" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
-    }
-    if (kind === 'tablet') {
-      return '<svg class="icon-svg" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
-    }
-    return '<svg class="icon-svg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>';
+    if (kind === 'phone') return '<svg class="ic" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
+    if (kind === 'tablet') return '<svg class="ic" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    return '<svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>';
   }
 
   function sanitizeHostOnlySdp(sdp) {
@@ -156,13 +180,10 @@
           pc.removeEventListener('icecandidate', onCand);
           resolve(sanitizeHostOnlySdp(pc.localDescription.sdp));
         }
-        function onChange() {
-          if (pc.iceGatheringState === 'complete') done();
-        }
+        function onChange() { if (pc.iceGatheringState === 'complete') done(); }
         function onCand(ev) {
           if (!ev.candidate) { done(); return; }
           if (!fastTimer && ev.candidate.candidate && ev.candidate.candidate.indexOf(' typ host') >= 0) {
-            // Once a local LAN host candidate arrives, wait only 250ms for extra NICs instead of 1.5s!
             fastTimer = setTimeout(done, 250);
           }
         }
@@ -197,7 +218,7 @@
     if (st.pc) { try { st.pc.close(); } catch (_) {} st.pc = null; }
   }
 
-  // --- Sender transfer engine (Hybrid WebRTC P2P + 64 KB Zero-RAM Stream Fallback) ---
+  // --- Sender engine (Hybrid Direct WebRTC P2P + 128 KB Zero-GC LAN Stream Fallback) ---
 
   function driveOutgoing(t) {
     var st = outgoingState.get(t.id);
@@ -250,16 +271,18 @@
       st.dc = dc;
 
       st.fallbackTimer = setTimeout(function () {
-        if (!st.dcOpened && st.startedMode === 'webrtc') {
-          switchSenderToStream(t, st);
-        }
+        if (!st.dcOpened && st.startedMode === 'webrtc') switchSenderToStream(t, st);
       }, 2500);
 
-      pc.onconnectionstatechange = function () {
-        if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !st.dcOpened) {
+      function checkFail() {
+        var s1 = pc.connectionState;
+        var s2 = pc.iceConnectionState;
+        if ((s1 === 'failed' || s1 === 'disconnected' || s2 === 'failed' || s2 === 'disconnected') && !st.dcOpened) {
           switchSenderToStream(t, st);
         }
-      };
+      }
+      pc.onconnectionstatechange = checkFail;
+      pc.oniceconnectionstatechange = checkFail;
 
       dc.onopen = function () {
         st.dcOpened = true;
@@ -268,13 +291,10 @@
         st.startAt = performance.now();
         sendFilesOverDc(t, st, dc);
       };
-
-      dc.onerror = function () {
-        if (!st.dcOpened) switchSenderToStream(t, st);
-      };
+      dc.onerror = function () { if (!st.dcOpened) switchSenderToStream(t, st); };
 
       pc.createOffer().then(function (offer) {
-        return gatherLocalSdp(pc, offer, 1800);
+        return gatherLocalSdp(pc, offer, 1500);
       }).then(function (sdp) {
         if (st.startedMode !== 'webrtc') return;
         return api('signal', { peer: selfPeer.peer, token: selfPeer.token, id: t.id, type: 'offer', sdp: sdp });
@@ -297,9 +317,7 @@
         } catch (_) {}
       }
     };
-    dc.onclose = function () {
-      if (ackResolve) ackResolve(false);
-    };
+    dc.onclose = function () { if (ackResolve) ackResolve(false); };
 
     function waitDrain() {
       if (dc.bufferedAmount <= WEBRTC_HIGH_WATER) return Promise.resolve();
@@ -329,7 +347,10 @@
             st.bytes = t.totalBytes;
             return api('complete', { peer: selfPeer.peer, token: selfPeer.token, id: t.id }).catch(function () {});
           }
-        }).finally(function () {
+        }).then(function () {
+          cleanupPeerConn(st);
+          renderOutgoing(latestOutgoing);
+        }, function () {
           cleanupPeerConn(st);
           renderOutgoing(latestOutgoing);
         });
@@ -346,8 +367,7 @@
         }
         return waitDrain().then(function () {
           var end = Math.min(offset + WEBRTC_CHUNK, file.size);
-          var slice = file.slice(offset, end);
-          return slice.arrayBuffer().then(function (buf) {
+          return readBlobBuffer(file.slice(offset, end)).then(function (buf) {
             if (dc.readyState !== 'open') throw new Error('Verbindung geschlossen');
             dc.send(buf);
             offset = end;
@@ -418,11 +438,10 @@
       };
       xhr.send(file);
     }
-
     uploadNext();
   }
 
-  // --- Receiver transfer engine (Hybrid WebRTC P2P + 64 KB Zero-RAM Stream Fallback) ---
+  // --- Receiver engine ---
 
   function driveIncoming(t) {
     var st = incomingState.get(t.id);
@@ -434,16 +453,27 @@
     }
     if (t.state !== 'accepted' && t.state !== 'transferring') return;
 
-    if (t.mode === 'stream' && st.startedMode !== 'stream') {
-      cleanupPeerConn(st);
-      st.startedMode = 'stream';
-      runStreamReceiver(t, st);
+    if (t.mode === 'stream') {
+      if (st.startedMode !== 'stream') {
+        cleanupPeerConn(st);
+        st.startedMode = 'stream';
+        runStreamReceiver(t, st);
+      } else if (st.nativeMode && st.nativeTriggered) {
+        // Advance multi-file native downloads automatically as each file finishes
+        var nextIdx = t.completedFiles || 0;
+        if (nextIdx < t.files.length && !st.nativeTriggered.has(nextIdx)) {
+          st.nativeTriggered.add(nextIdx);
+          triggerDownload(streamUrl(t, nextIdx), t.files[nextIdx].name);
+        }
+      }
       return;
     }
     if (t.mode === 'webrtc') {
       if (!st.startedMode) {
         st.startedMode = 'webrtc';
-        startWebrtcReceiverTimer(t, st);
+        st.fallbackTimer = setTimeout(function () {
+          if (!st.dcOpened && st.startedMode === 'webrtc') switchReceiverToStream(t, st);
+        }, 3000);
       }
       if (st.startedMode === 'webrtc' && t.remoteSdp && !st.remoteApplied) {
         st.remoteApplied = true;
@@ -463,23 +493,20 @@
     });
   }
 
-  function startWebrtcReceiverTimer(t, st) {
-    st.fallbackTimer = setTimeout(function () {
-      if (!st.dcOpened && st.startedMode === 'webrtc') {
-        switchReceiverToStream(t, st);
-      }
-    }, 3000);
-  }
-
   function acceptWebrtcOffer(t, st, offerSdp) {
     try {
       var pc = new RTCPeerConnection({ iceServers: [] });
       st.pc = pc;
-      pc.onconnectionstatechange = function () {
-        if ((pc.connectionState === 'failed' || pc.connectionState === 'disconnected') && !st.dcOpened) {
+      function checkFail() {
+        var s1 = pc.connectionState;
+        var s2 = pc.iceConnectionState;
+        if ((s1 === 'failed' || s1 === 'disconnected' || s2 === 'failed' || s2 === 'disconnected') && !st.dcOpened) {
           switchReceiverToStream(t, st);
         }
-      };
+      }
+      pc.onconnectionstatechange = checkFail;
+      pc.oniceconnectionstatechange = checkFail;
+
       pc.ondatachannel = function (ev) {
         var dc = ev.channel;
         dc.binaryType = 'arraybuffer';
@@ -489,24 +516,24 @@
         st.fallbackTimer = null;
         st.startAt = performance.now();
         st.downloads = [];
-        var currentFile = null;
+        var cur = null;
         var parts = [];
-        var receivedTotal = 0;
+        var recTotal = 0;
 
         dc.onmessage = function (m) {
           if (typeof m.data === 'string') {
             var msg;
             try { msg = JSON.parse(m.data); } catch (_) { return; }
             if (msg.t === 'file') {
-              currentFile = msg;
+              cur = msg;
               parts = [];
-            } else if (msg.t === 'eof' && currentFile) {
-              var blob = new Blob(parts, { type: currentFile.mime || 'application/octet-stream' });
+            } else if (msg.t === 'eof' && cur) {
+              var blob = new Blob(parts, { type: cur.mime || 'application/octet-stream' });
               var url = URL.createObjectURL(blob);
-              st.downloads.push({ name: currentFile.name, url: url, size: blob.size });
-              triggerDownload(url, currentFile.name);
+              st.downloads.push({ name: cur.name, url: url, size: blob.size });
+              triggerDownload(url, cur.name);
               parts = [];
-              currentFile = null;
+              cur = null;
               renderIncoming(latestIncoming);
             } else if (msg.t === 'done') {
               st.doneLocal = true;
@@ -516,12 +543,12 @@
               setTimeout(function () { cleanupPeerConn(st); }, 400);
               renderIncoming(latestIncoming);
             }
-          } else if (m.data instanceof ArrayBuffer && currentFile) {
+          } else if (m.data instanceof ArrayBuffer && cur) {
             parts.push(m.data);
-            receivedTotal += m.data.byteLength;
-            st.bytes = receivedTotal;
+            recTotal += m.data.byteLength;
+            st.bytes = recTotal;
             var secs = Math.max(0.1, (performance.now() - st.startAt) / 1000);
-            st.speed = receivedTotal / secs;
+            st.speed = recTotal / secs;
             renderIncoming(latestIncoming);
           }
         };
@@ -530,7 +557,7 @@
       pc.setRemoteDescription({ type: 'offer', sdp: offerSdp }).then(function () {
         return pc.createAnswer();
       }).then(function (answer) {
-        return gatherLocalSdp(pc, answer, 1800);
+        return gatherLocalSdp(pc, answer, 1500);
       }).then(function (sdp) {
         if (st.startedMode !== 'webrtc') return;
         return api('signal', { peer: selfPeer.peer, token: selfPeer.token, id: t.id, type: 'answer', sdp: sdp });
@@ -549,11 +576,9 @@
     var idx = 0;
     var baseBytes = 0;
 
-    // Large files (> 64 MB): use browser-native download stream so 0 MB JavaScript RAM is consumed!
-    var hasLarge = t.files.some(function (f) { return f.size > WEBRTC_MAX_BYTES; });
-    if (hasLarge) {
+    if (t.files.some(function (f) { return f.size > WEBRTC_MAX_BYTES; })) {
       st.nativeMode = true;
-      if (t.files.length === 1 && !st.nativeTriggered.has(0)) {
+      if (!st.nativeTriggered.has(0)) {
         st.nativeTriggered.add(0);
         triggerDownload(streamUrl(t, 0), t.files[0].name);
       }
@@ -571,8 +596,7 @@
       }
       var file = t.files[idx];
       var fileIdx = idx++;
-      var url = streamUrl(t, fileIdx);
-      fetch(url).then(function (res) {
+      fetch(streamUrl(t, fileIdx)).then(function (res) {
         if (!res.ok) throw new Error('Stream-Download fehlgeschlagen (' + res.status + ')');
         if (res.body && typeof res.body.getReader === 'function') {
           var reader = res.body.getReader();
@@ -606,59 +630,63 @@
         renderIncoming(latestIncoming);
       });
     }
-
     downloadNext();
   }
 
   // --- UI rendering ---
 
-  var latestIncoming = [];
-  var latestOutgoing = [];
+  function selectedPeers() {
+    return peers.filter(function (p) { return selectedPeerIds.has(p.id); });
+  }
 
   function renderPeers() {
     var grid = byId('peerGrid');
     var empty = byId('peerEmpty');
+    var allBtn = byId('selectAllBtn');
     byId('peerCount').textContent = peers.length + ' online';
 
-    // Auto-select when exactly 1 other device is online so sending takes 2 taps!
-    if (selectedPeerId && !peers.some(function (p) { return p.id === selectedPeerId; })) {
-      selectedPeerId = null;
-    }
-    if (!selectedPeerId && peers.length === 1) {
-      selectedPeerId = peers[0].id;
+    var validIds = new Set(peers.map(function (p) { return p.id; }));
+    selectedPeerIds.forEach(function (id) { if (!validIds.has(id)) selectedPeerIds.delete(id); });
+    if (peers.length === 1) selectedPeerIds.add(peers[0].id);
+
+    allBtn.hidden = peers.length < 2;
+    if (peers.length >= 2) {
+      allBtn.textContent = selectedPeerIds.size === peers.length ? 'Auswahl aufheben' : 'Alle auswählen';
     }
 
-    var sig = JSON.stringify(peers) + '|' + (selectedPeerId || '');
+    var sig = JSON.stringify(peers) + '|' + Array.from(selectedPeerIds).sort().join(',');
     if (sig !== lastPeersSig) {
       lastPeersSig = sig;
       grid.innerHTML = '';
       empty.hidden = peers.length > 0;
       peers.forEach(function (p) {
+        var sel = selectedPeerIds.has(p.id);
         var btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'peer-card' + (p.id === selectedPeerId ? ' selected' : '');
-        btn.innerHTML = '<span class="peer-ico" aria-hidden="true">' + deviceSvg(p.kind) + '</span>' +
-          '<span class="peer-meta"><div class="peer-title"></div><div class="peer-sub"><span class="dot"></span><span class="peer-ip"></span></div></span>';
-        btn.querySelector('.peer-title').textContent = p.name;
-        btn.querySelector('.peer-ip').textContent = p.ip || 'Im WLAN';
+        btn.className = 'peer' + (sel ? ' sel' : '');
+        btn.setAttribute('aria-pressed', String(sel));
+        btn.innerHTML = '<span class="pico" aria-hidden="true">' + deviceSvg(p.kind) + '</span>' +
+          '<span class="pmeta"><div class="pname"></div><div class="psub"><span class="dot"></span><span class="pip"></span></div></span>' +
+          '<span class="pchk" aria-hidden="true">' + (sel ? '✓' : '') + '</span>';
+        btn.querySelector('.pname').textContent = p.name;
+        btn.querySelector('.pip').textContent = p.ip || 'Im WLAN';
         btn.onclick = function () {
-          selectedPeerId = p.id;
+          if (selectedPeerIds.has(p.id)) {
+            if (peers.length > 1) selectedPeerIds.delete(p.id);
+          } else {
+            selectedPeerIds.add(p.id);
+          }
           lastPeersSig = '';
           renderPeers();
           renderSendCard();
         };
-        // Drag & drop directly onto a device card!
-        btn.addEventListener('dragover', function (e) {
-          e.preventDefault();
-          btn.classList.add('drag-over');
-        });
-        btn.addEventListener('dragleave', function () {
-          btn.classList.remove('drag-over');
-        });
+        btn.addEventListener('dragover', function (e) { e.preventDefault(); btn.classList.add('over'); });
+        btn.addEventListener('dragleave', function () { btn.classList.remove('over'); });
         btn.addEventListener('drop', function (e) {
           e.preventDefault();
-          btn.classList.remove('drag-over');
-          selectedPeerId = p.id;
+          btn.classList.remove('over');
+          selectedPeerIds.clear();
+          selectedPeerIds.add(p.id);
           lastPeersSig = '';
           addStagedFiles(e.dataTransfer && e.dataTransfer.files);
           renderPeers();
@@ -672,10 +700,12 @@
 
   function renderSendCard() {
     var card = byId('sendCard');
-    var target = peers.filter(function (p) { return p.id === selectedPeerId; })[0];
-    card.hidden = !target;
-    if (!target) return;
-    byId('sendHeading').textContent = 'Senden an: ' + target.name;
+    var targets = selectedPeers();
+    card.hidden = targets.length === 0;
+    if (targets.length === 0) return;
+    byId('sendHeading').textContent = targets.length === 1
+      ? ('Senden an: ' + targets[0].name)
+      : ('Senden an ' + targets.length + ' Geräte');
     renderStagedFiles();
   }
 
@@ -699,22 +729,19 @@
     stagedFiles.forEach(function (f, idx) {
       total += f.size;
       var chip = document.createElement('div');
-      chip.className = 'file-chip';
+      chip.className = 'chip';
       var nameEl = document.createElement('span');
-      nameEl.className = 'file-chip-name';
+      nameEl.className = 'cname';
       nameEl.textContent = f.name;
       var sizeEl = document.createElement('span');
-      sizeEl.className = 'file-chip-size';
+      sizeEl.className = 'csize';
       sizeEl.textContent = formatBytes(f.size);
       var rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'btn sm';
       rm.textContent = '×';
       rm.setAttribute('aria-label', 'Entfernen');
-      rm.onclick = function () {
-        stagedFiles.splice(idx, 1);
-        renderStagedFiles();
-      };
+      rm.onclick = function () { stagedFiles.splice(idx, 1); renderStagedFiles(); };
       chip.appendChild(nameEl);
       chip.appendChild(sizeEl);
       chip.appendChild(rm);
@@ -722,13 +749,13 @@
     });
     byId('selectedSummary').textContent = stagedFiles.length
       ? (stagedFiles.length === 1 ? '1 Datei · ' : stagedFiles.length + ' Dateien · ') + formatBytes(total)
-      : 'Keine Dateien ausgewählt';
+      : 'Keine Dateien gewählt';
     byId('clearFilesBtn').hidden = stagedFiles.length === 0;
-    byId('sendFilesBtn').disabled = stagedFiles.length === 0 || !selectedPeerId;
+    byId('sendFilesBtn').disabled = stagedFiles.length === 0 || selectedPeerIds.size === 0;
   }
 
   function modeBadge(mode) {
-    if (mode === 'webrtc') return { cls: 'pill ok', text: 'Direkt P2P (WLAN)' };
+    if (mode === 'webrtc') return { cls: 'pill ok', text: 'Direkt P2P' };
     if (mode === 'stream') return { cls: 'pill', text: 'LAN-Stream · 0 MB Disk' };
     return { cls: 'pill', text: 'Wartet…' };
   }
@@ -738,7 +765,6 @@
     var card = byId('incomingCard');
     var list = byId('incomingList');
 
-    // Merge active server transfers + locally retained finished transfers (with download links)
     var byIdMap = new Map();
     latestIncoming.forEach(function (t) {
       if (!dismissedTransferIds.has(t.id)) byIdMap.set(t.id, t);
@@ -750,48 +776,39 @@
     });
 
     var totalItems = byIdMap.size + receivedTexts.length;
-    var incSigParts = receivedTexts.map(function (m) { return 'T:' + m.id; });
+    var sigParts = receivedTexts.map(function (m) { return 'T:' + m.id; });
     byIdMap.forEach(function (t) {
       var st = incomingState.get(t.id);
       var bytes = st && st.bytes ? st.bytes : (t.bytesTransferred || 0);
       var pct = t.totalBytes > 0 ? Math.min(100, Math.round((bytes / t.totalBytes) * 100)) : 100;
-      incSigParts.push([
-        t.id, t.state, t.mode, pct, Math.round(bytes / 65536),
-        st && st.doneLocal ? 1 : 0, st && st.error ? st.error : '',
-        st && st.nativeMode ? 1 : 0, st && st.downloads ? st.downloads.length : 0,
-      ].join(':'));
+      sigParts.push([t.id, t.state, t.mode, pct, Math.round(bytes / 65536), st && st.doneLocal ? 1 : 0, st && st.error ? st.error : '', st && st.nativeMode ? 1 : 0, st && st.downloads ? st.downloads.length : 0].join(':'));
     });
-    var incSig = incSigParts.join('|');
-    if (incSig === lastIncomingSig) return;
-    lastIncomingSig = incSig;
+    var sig = sigParts.join('|');
+    if (sig === lastIncomingSig) return;
+    lastIncomingSig = sig;
 
     card.hidden = totalItems === 0;
     byId('incomingCount').textContent = String(totalItems);
-    if (totalItems === 0) {
-      list.innerHTML = '';
-      return;
-    }
-
+    if (totalItems === 0) { list.innerHTML = ''; return; }
     list.innerHTML = '';
 
-    // 1. Incoming text/link messages
     receivedTexts.forEach(function (msg) {
       var item = document.createElement('div');
-      item.className = 'xfer-item';
+      item.className = 'xitem';
       var head = document.createElement('div');
-      head.className = 'xfer-head';
+      head.className = 'xhead';
       var title = document.createElement('span');
-      title.className = 'xfer-title';
+      title.className = 'xtitle';
       title.textContent = 'Text von ' + msg.fromName;
       var badge = document.createElement('span');
       badge.className = 'pill ok';
-      badge.textContent = 'Text / Link';
+      badge.textContent = 'Text / Notiz';
       head.appendChild(title);
       head.appendChild(badge);
       item.appendChild(head);
 
       var body = document.createElement('div');
-      body.className = 'text-body';
+      body.className = 'tbody';
       body.textContent = msg.text;
       item.appendChild(body);
 
@@ -802,12 +819,9 @@
       copyBtn.className = 'btn primary sm';
       copyBtn.textContent = 'Kopieren';
       copyBtn.onclick = function () {
-        copyText(msg.text).then(function (ok) {
-          showToast(ok ? 'Text kopiert' : 'Kopieren fehlgeschlagen', !ok);
-        });
+        copyText(msg.text).then(function (ok) { showToast(ok ? 'Text kopiert' : 'Kopieren fehlgeschlagen', !ok); });
       };
       acts.appendChild(copyBtn);
-
       var trimmed = msg.text.trim();
       if (/^https?:\/\/\S+$/i.test(trimmed)) {
         var openA = document.createElement('a');
@@ -815,10 +829,9 @@
         openA.href = trimmed;
         openA.target = '_blank';
         openA.rel = 'noopener noreferrer';
-        openA.textContent = 'Link öffnen';
+        openA.textContent = 'Öffnen';
         acts.appendChild(openA);
       }
-
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'btn sm';
@@ -832,23 +845,22 @@
       list.appendChild(item);
     });
 
-    // 2. Incoming file transfers
     byIdMap.forEach(function (t) {
       var st = incomingState.get(t.id);
       var item = document.createElement('div');
-      item.className = 'xfer-item' + (t.state === 'pending' ? ' incoming-pending' : '');
+      item.className = 'xitem' + (t.state === 'pending' ? ' pend' : '');
 
       var head = document.createElement('div');
-      head.className = 'xfer-head';
+      head.className = 'xhead';
       var title = document.createElement('span');
-      title.className = 'xfer-title';
+      title.className = 'xtitle';
       title.textContent = 'Von ' + t.fromName + ' (' + formatBytes(t.totalBytes) + ')';
       var bInfo = (t.state === 'done' || (st && st.doneLocal))
         ? { cls: 'pill ok', text: '✓ Empfangen' }
         : (t.state === 'cancelled' || t.state === 'declined' || (st && st.error))
           ? { cls: 'pill bad', text: (st && st.error) ? st.error : 'Abgebrochen' }
           : (t.state === 'pending')
-            ? { cls: 'pill warn', text: 'Eingehende Anfrage' }
+            ? { cls: 'pill warn', text: 'Eingehende Dateien' }
             : modeBadge(t.mode);
       var badge = document.createElement('span');
       badge.className = bInfo.cls;
@@ -858,7 +870,7 @@
       item.appendChild(head);
 
       var ul = document.createElement('ul');
-      ul.className = 'xfer-files';
+      ul.className = 'xfiles';
       t.files.forEach(function (f) {
         var li = document.createElement('li');
         li.textContent = f.name + ' · ' + formatBytes(f.size);
@@ -898,7 +910,7 @@
 
         var actions = document.createElement('div');
         actions.className = 'row';
-        actions.style.marginTop = '8px';
+        actions.style.marginTop = '7px';
         if (st && st.nativeMode) {
           t.files.forEach(function (f, i) {
             var a = document.createElement('a');
@@ -935,16 +947,13 @@
         rm.textContent = 'Entfernen';
         rm.onclick = function () {
           dismissedTransferIds.add(t.id);
-          if (st && st.downloads) {
-            st.downloads.forEach(function (dl) { URL.revokeObjectURL(dl.url); });
-          }
+          if (st && st.downloads) st.downloads.forEach(function (dl) { URL.revokeObjectURL(dl.url); });
           incomingState.delete(t.id);
           renderIncoming(latestIncoming);
         };
         doneRow.appendChild(rm);
         item.appendChild(doneRow);
       }
-
       list.appendChild(item);
     });
   }
@@ -953,36 +962,28 @@
     latestOutgoing = serverList || [];
     var card = byId('outgoingCard');
     var list = byId('outgoingList');
-
     var visible = latestOutgoing.filter(function (t) { return !dismissedTransferIds.has(t.id); });
-    var outSig = visible.map(function (t) {
+    var sig = visible.map(function (t) {
       var st = outgoingState.get(t.id);
       var bytes = st && st.bytes ? st.bytes : (t.bytesTransferred || 0);
       var pct = t.totalBytes > 0 ? Math.min(100, Math.round((bytes / t.totalBytes) * 100)) : 100;
-      return [
-        t.id, t.state, t.mode, pct, Math.round(bytes / 65536),
-        st && st.doneLocal ? 1 : 0, st && st.error ? st.error : '',
-      ].join(':');
+      return [t.id, t.state, t.mode, pct, Math.round(bytes / 65536), st && st.doneLocal ? 1 : 0, st && st.error ? st.error : ''].join(':');
     }).join('|');
-    if (outSig === lastOutgoingSig) return;
-    lastOutgoingSig = outSig;
+    if (sig === lastOutgoingSig) return;
+    lastOutgoingSig = sig;
 
     card.hidden = visible.length === 0;
-    if (visible.length === 0) {
-      list.innerHTML = '';
-      return;
-    }
-
+    if (visible.length === 0) { list.innerHTML = ''; return; }
     list.innerHTML = '';
+
     visible.forEach(function (t) {
       var st = outgoingState.get(t.id);
       var item = document.createElement('div');
-      item.className = 'xfer-item';
-
+      item.className = 'xitem';
       var head = document.createElement('div');
-      head.className = 'xfer-head';
+      head.className = 'xhead';
       var title = document.createElement('span');
-      title.className = 'xfer-title';
+      title.className = 'xtitle';
       title.textContent = 'An ' + t.toName + ' · ' + (t.files.length === 1 ? t.files[0].name : (t.files.length + ' Dateien')) + ' (' + formatBytes(t.totalBytes) + ')';
 
       var bInfo;
@@ -1016,7 +1017,7 @@
 
       var row = document.createElement('div');
       row.className = 'row';
-      row.style.marginTop = '8px';
+      row.style.marginTop = '7px';
       if (t.state === 'pending' || t.state === 'accepted' || t.state === 'transferring') {
         var cancelBtn = document.createElement('button');
         cancelBtn.type = 'button';
@@ -1044,13 +1045,8 @@
   // --- User actions ---
 
   function acceptTransfer(t) {
-    if (!selfPeer) return;
-    api('respond', {
-      peer: selfPeer.peer,
-      token: selfPeer.token,
-      id: t.id,
-      accept: true,
-      canWebrtc: CAN_WEBRTC,
+    authedApi('respond', function (me) {
+      return { peer: me.peer, token: me.token, id: t.id, accept: true, canWebrtc: CAN_WEBRTC };
     }).then(function (res) {
       var updated = res.transfer;
       var st = { latest: updated, bytes: 0, speed: 0 };
@@ -1065,13 +1061,7 @@
 
   function declineTransfer(t) {
     if (!selfPeer) return;
-    api('respond', {
-      peer: selfPeer.peer,
-      token: selfPeer.token,
-      id: t.id,
-      accept: false,
-      canWebrtc: false,
-    }).then(function () {
+    api('respond', { peer: selfPeer.peer, token: selfPeer.token, id: t.id, accept: false, canWebrtc: false }).then(function () {
       dismissedTransferIds.add(t.id);
       renderIncoming(latestIncoming);
     }).catch(function (err) {
@@ -1092,28 +1082,30 @@
   }
 
   function sendStagedFiles() {
-    if (!selfPeer || !selectedPeerId || !stagedFiles.length) return;
+    var targets = selectedPeers();
+    if (!targets.length || !stagedFiles.length) return;
     var filesCopy = stagedFiles.slice();
     var meta = filesCopy.map(function (f) {
       return { name: f.name, size: f.size, mime: f.type || 'application/octet-stream' };
     });
     byId('sendFilesBtn').disabled = true;
-    api('offer', {
-      peer: selfPeer.peer,
-      token: selfPeer.token,
-      to: selectedPeerId,
-      files: meta,
-      canWebrtc: CAN_WEBRTC,
-    }).then(function (res) {
-      var t = res.transfer;
-      outgoingState.set(t.id, { files: filesCopy, latest: t, bytes: 0, speed: 0 });
+
+    Promise.all(targets.map(function (target) {
+      return authedApi('offer', function (me) {
+        return { peer: me.peer, token: me.token, to: target.id, files: meta, canWebrtc: CAN_WEBRTC };
+      }).then(function (res) {
+        var t = res.transfer;
+        outgoingState.set(t.id, { files: filesCopy, latest: t, bytes: 0, speed: 0 });
+        return t;
+      });
+    })).then(function (created) {
       stagedFiles = [];
       byId('fileInput').value = '';
       renderStagedFiles();
-      latestOutgoing = latestOutgoing.concat([t]);
+      latestOutgoing = latestOutgoing.concat(created);
       renderOutgoing(latestOutgoing);
       schedulePoll(POLL_FAST_MS);
-      showToast('Anfrage gesendet — warte auf Annahme');
+      showToast(created.length > 1 ? ('An ' + created.length + ' Geräte gesendet') : 'Anfrage gesendet — warte auf Annahme');
     }).catch(function (err) {
       showToast(err.message || 'Senden fehlgeschlagen', true);
       renderStagedFiles();
@@ -1121,31 +1113,28 @@
   }
 
   function sendTextMessage() {
-    if (!selfPeer || !selectedPeerId) return;
+    var targets = selectedPeers();
+    if (!targets.length) return;
     var ta = byId('textInput');
     var txt = ta.value;
-    if (!txt.trim()) {
-      showToast('Bitte zuerst einen Text eingeben', true);
-      return;
-    }
+    if (!txt.trim()) { showToast('Bitte zuerst einen Text eingeben', true); return; }
     byId('sendTextBtn').disabled = true;
-    api('text', {
-      peer: selfPeer.peer,
-      token: selfPeer.token,
-      to: selectedPeerId,
-      text: txt,
-    }).then(function () {
+
+    Promise.all(targets.map(function (target) {
+      return authedApi('text', function (me) {
+        return { peer: me.peer, token: me.token, to: target.id, text: txt };
+      });
+    })).then(function () {
       ta.value = '';
-      showToast('Text gesendet');
+      showToast(targets.length > 1 ? ('Text an ' + targets.length + ' Geräte gesendet') : 'Text gesendet');
+      byId('sendTextBtn').disabled = false;
     }).catch(function (err) {
       showToast(err.message || 'Senden fehlgeschlagen', true);
-    }).finally(function () {
       byId('sendTextBtn').disabled = false;
     });
   }
 
   function setTab(tab) {
-    activeTab = tab;
     var isFiles = tab === 'files';
     byId('tabFiles').className = isFiles ? 'active' : '';
     byId('tabText').className = isFiles ? '' : 'active';
@@ -1155,7 +1144,7 @@
     byId('textPane').hidden = isFiles;
   }
 
-  // --- Polling loop (zero held threads on server, pauses when tab hidden) ---
+  // --- Adaptive polling (250ms active / 1800ms idle / 15s gentle background heartbeat) ---
 
   function setOnlineUi(online, label) {
     byId('statusDot').className = online ? 'dot' : 'dot off';
@@ -1166,22 +1155,14 @@
 
   function schedulePoll(ms) {
     clearTimeout(pollTimer);
-    if (stopped || document.hidden) return;
-    pollTimer = setTimeout(tick, ms);
+    if (stopped) return;
+    pollTimer = setTimeout(tick, document.hidden ? POLL_BG_MS : ms);
   }
 
   function tick() {
-    if (stopped || document.hidden) return;
-    var p = selfPeer
-      ? Promise.resolve(selfPeer)
-      : api('join', detectDevice()).then(function (joined) {
-          selfPeer = joined;
-          byId('selfName').textContent = joined.name;
-          return joined;
-        });
-
-    p.then(function () {
-      return api('poll', { peer: selfPeer.peer, token: selfPeer.token });
+    if (stopped) return;
+    ensureJoined().then(function (me) {
+      return api('poll', { peer: me.peer, token: me.token });
     }).then(function (data) {
       setOnlineUi(true, 'Im WLAN sichtbar');
       peers = data.peers || [];
@@ -1205,9 +1186,9 @@
       out.forEach(driveOutgoing);
       renderOutgoing(out);
 
-      var fastNeeded = inc.some(function (t) { return t.state === 'pending' || t.state === 'accepted' || t.state === 'transferring'; }) ||
+      var fast = inc.some(function (t) { return t.state === 'pending' || t.state === 'accepted' || t.state === 'transferring'; }) ||
         out.some(function (t) { return t.state === 'pending' || t.state === 'accepted' || t.state === 'transferring'; });
-      schedulePoll(fastNeeded ? POLL_FAST_MS : POLL_IDLE_MS);
+      schedulePoll(fast ? POLL_FAST_MS : POLL_IDLE_MS);
     }).catch(function (err) {
       if (err && err.status === 404) {
         selfPeer = null;
@@ -1224,23 +1205,11 @@
     });
   }
 
-  // --- Wire up events ---
-
   function init() {
     var proto = location.protocol === 'https:' ? 'https:' : 'http:';
     var rawHost = location.hostname || '192.168.0.250';
     var host = rawHost.indexOf(':') >= 0 && rawHost.charAt(0) !== '[' ? '[' + rawHost + ']' : rawHost;
     byId('cloudNavLink').href = proto + '//' + host + ':8085/';
-    var shareUrl = location.origin + '/drop/';
-    byId('shareUrlBox').textContent = shareUrl;
-
-    function doCopyUrl() {
-      copyText(shareUrl).then(function (ok) {
-        showToast(ok ? 'Adresse kopiert: ' + shareUrl : 'Kopieren fehlgeschlagen', !ok);
-      });
-    }
-    byId('copyUrlBtn').onclick = doCopyUrl;
-    byId('emptyCopyBtn').onclick = doCopyUrl;
 
     byId('renameBtn').onclick = function () {
       byId('renameInput').value = selfPeer ? selfPeer.name : detectDevice().name;
@@ -1248,20 +1217,15 @@
       byId('renameInput').focus();
       byId('renameInput').select();
     };
-    byId('renameCancel').onclick = function () {
-      byId('renameForm').hidden = true;
-    };
+    byId('renameCancel').onclick = function () { byId('renameForm').hidden = true; };
     byId('renameForm').onsubmit = function (e) {
       e.preventDefault();
       var next = byId('renameInput').value.trim();
       if (!next) return;
       try { localStorage.setItem(NAME_KEY, next); } catch (_) {}
       byId('renameForm').hidden = true;
-      if (!selfPeer) {
-        byId('selfName').textContent = next;
-        return;
-      }
-      api('rename', { peer: selfPeer.peer, token: selfPeer.token, name: next }).then(function (res) {
+      if (!selfPeer) { byId('selfName').textContent = next; return; }
+      authedApi('rename', function (me) { return { peer: me.peer, token: me.token, name: next }; }).then(function (res) {
         selfPeer.name = res.name;
         byId('selfName').textContent = res.name;
         showToast('Gerätename gespeichert');
@@ -1270,37 +1234,40 @@
       });
     };
 
+    byId('selectAllBtn').onclick = function () {
+      if (selectedPeerIds.size === peers.length) {
+        selectedPeerIds.clear();
+      } else {
+        peers.forEach(function (p) { selectedPeerIds.add(p.id); });
+      }
+      lastPeersSig = '';
+      renderPeers();
+    };
+
     byId('tabFiles').onclick = function () { setTab('files'); };
     byId('tabText').onclick = function () { setTab('text'); };
 
     var dz = byId('dropzone');
     var fi = byId('fileInput');
     dz.onclick = function () { fi.click(); };
-    dz.onkeydown = function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); }
-    };
-    fi.onchange = function () {
-      addStagedFiles(fi.files);
-      fi.value = '';
-    };
-    dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('drag-over'); });
-    dz.addEventListener('dragleave', function () { dz.classList.remove('drag-over'); });
+    dz.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); } };
+    fi.onchange = function () { addStagedFiles(fi.files); fi.value = ''; };
+    dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('over'); });
+    dz.addEventListener('dragleave', function () { dz.classList.remove('over'); });
     dz.addEventListener('drop', function (e) {
       e.preventDefault();
-      dz.classList.remove('drag-over');
+      dz.classList.remove('over');
       addStagedFiles(e.dataTransfer && e.dataTransfer.files);
     });
 
-    byId('clearFilesBtn').onclick = function () {
-      stagedFiles = [];
-      renderStagedFiles();
-    };
+    byId('clearFilesBtn').onclick = function () { stagedFiles = []; renderStagedFiles(); };
     byId('sendFilesBtn').onclick = sendStagedFiles;
     byId('sendTextBtn').onclick = sendTextMessage;
 
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) clearTimeout(pollTimer);
-      else if (!stopped) tick();
+      if (stopped) return;
+      if (document.hidden) schedulePoll(POLL_BG_MS);
+      else tick();
     });
 
     window.addEventListener('pagehide', function () {
@@ -1319,9 +1286,6 @@
     tick();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

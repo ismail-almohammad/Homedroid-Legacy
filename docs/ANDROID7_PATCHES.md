@@ -143,5 +143,9 @@ This document records all modifications made on top of upstream [sudiptacmd/home
     - Automatic Fallback & Large Files (`> 64 MiB`): Seamless 2.5s watchdog switch to a **zero-GC 128 KB fixed reusable ring-buffer streaming pipe** (`PUT /api/drop/stream` -> `2 x 64 KB` reusable chunks -> `GET /api/drop/stream` with native browser `Content-Disposition` download for multi-GB files, capped at 2 concurrent streams).
   - **Adaptive Short-Polling & Pre-Gzip Caching:** `1800 ms` idle polling (paused when tab hidden, 0 held worker threads) accelerates to `250 ms` during handshakes; `/drop/` and `/drop/app.js` are pre-gzipped (Level 9) with `ETag` `304 Not Modified`.
   - **Legacy-Android / Plain-HTTP Compatibility:** Zero external dependencies, avoids HTTPS-only `crypto.randomUUID` and ES2022 `Object.hasOwn`, and includes `execCommand('copy')` + `res.blob()` fallbacks for older Android browsers.
+- **Zero-Link Multi-Device & Mobile Hardening (`v1.0.0-legacy.5`):**
+  - Stripped link-sharing UI from `/drop/` (down to `3.9 KB` gzipped HTML) and added multi-device selection + 1-tap `Alle auswählen` simultaneous broadcast for 2+ open devices, plus logged-in sidebar links to SmartHome Cloud and `/drop/`.
+  - Extended `LanDropCore.isLocalRequest()` to accept directly attached Wi-Fi/Ethernet CIDRs (`shareNetworks()`, e.g. ISP global IPv6 `/64` LAN prefixes), raised `PEER_TTL_MS` to `60 s` with `15 s` background heartbeats & silent `404` auto-rejoin for Android Gallery picks, added `FileReader` `Blob.arrayBuffer()` + `oniceconnectionstatechange` fallbacks for Chrome < 76, and pre-warmed `/drop/` gzip assets on startup.
+
 
 

@@ -43,7 +43,7 @@ class Dashboard(private val ctx: Context) {
     private val ddns = Ddns(ctx)
     private val uiPrefs = UiPrefs(java.io.File(paths.root, "ui-prefs.json"))
     private val directShare = DirectShare(lanNetworks = ::shareNetworks)
-    private val lanDrop = LanDrop()
+    private val lanDrop = LanDrop(lanNetworks = ::shareNetworks)
 
     private val appPkgInfo by lazy { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     private val appEtag by lazy { "\"${appPkgInfo.lastUpdateTime}\"" }
@@ -62,8 +62,12 @@ class Dashboard(private val ctx: Context) {
         }.getOrNull()
         port80Bound = port80Http != null
         phoneInstance = this
-        // Pre-warm gzipped dashboard HTML in the background so the very first visit is instant.
-        Thread({ runCatching { pageGzip } }, "dashboard-warm").apply { isDaemon = true; start() }
+        // Pre-warm gzipped dashboard & drop assets in background so first visit is instant.
+        Thread({
+            runCatching { pageGzip }
+            runCatching { dropPageGzip }
+            runCatching { dropScriptGzip }
+        }, "dashboard-warm").apply { isDaemon = true; start() }
         ai.start()
         solver.start()
         routines.start()
@@ -122,13 +126,13 @@ class Dashboard(private val ctx: Context) {
             "/share", "/share/" -> return Response(200, sharePage, "text/html; charset=utf-8", DirectShare.PAGE_HEADERS)
             "/share/app.js" -> return Response(200, shareScript, "text/javascript; charset=utf-8", DirectShare.PAGE_HEADERS)
             "/drop", "/drop/" -> {
-                if (!LanDropCore.isLocalRequest(r.remote, r.headers)) {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
                     return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
                 }
                 return cachedDropAsset(r, "text/html; charset=utf-8", dropPage, dropPageGzip)
             }
             "/drop/app.js" -> {
-                if (!LanDropCore.isLocalRequest(r.remote, r.headers)) {
+                if (!LanDropCore.isLocalRequest(r.remote, r.headers, shareNetworks())) {
                     return Response.error(403, "SmartHome Drop ist nur im lokalen Netzwerk verfügbar")
                 }
                 return cachedDropAsset(r, "text/javascript; charset=utf-8", dropScript, dropScriptGzip)

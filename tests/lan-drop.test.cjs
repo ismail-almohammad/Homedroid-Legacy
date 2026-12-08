@@ -23,17 +23,27 @@ test('dashboard login screen exposes pre-login SmartHome Cloud and P2P Drop quic
   assert.match(dashboardHtml, /loginCloudLink/);
 });
 
-test('drop.html and drop.js parse cleanly and avoid plain-HTTP or legacy-Android incompatibilities', () => {
+test('drop.html and drop.js are zero-link, multi-device, lightweight and legacy-browser safe', () => {
   assert.doesNotThrow(() => new vm.Script(dropJs, {filename: 'drop.js'}));
   assert.match(dropHtml, /<script src="\/drop\/app\.js" defer><\/script>/);
   assert.match(dropHtml, /id="cloudNavLink"/);
   assert.match(dropHtml, /id="peerGrid"/);
+  assert.match(dropHtml, /id="selectAllBtn"/);
   assert.match(dropHtml, /id="dropzone"/);
-  // Plain HTTP LAN pages must not depend on HTTPS-only crypto.randomUUID or newer ES2022 Object.hasOwn
+  // Strictly zero-link UI: no copy-link or share-URL input clutter
+  assert.doesNotMatch(dropHtml, /id="copyUrlBtn"/);
+  assert.doesNotMatch(dropHtml, /id="shareUrlBox"/);
+  // Plain HTTP LAN & legacy Android browser safety
   assert.doesNotMatch(dropJs, /crypto\.randomUUID/);
   assert.doesNotMatch(dropJs, /Object\.hasOwn/);
   assert.doesNotMatch(dropJs, /\.replaceAll\(/);
+  assert.doesNotMatch(dropJs, /\.finally\(/);
+  assert.match(dropJs, /function readBlobBuffer/);
+  assert.match(dropJs, /oniceconnectionstatechange/);
   // Must stay 100% local LAN — never call public STUN/TURN servers
   assert.match(dropJs, /iceServers:\s*\[\s*\]/);
   assert.doesNotMatch(dropJs, /stun:|turn:/i);
+  // Logged-in dashboard sidebar also links to SmartHome Cloud and zero-link P2P Drop
+  assert.match(dashboardHtml, /id="navCloudLink"/);
+  assert.match(dashboardHtml, /id="navDropLink"[^>]*href="\/drop\/"/);
 });

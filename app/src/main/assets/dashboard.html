@@ -1172,7 +1172,7 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
         <span class="quick-btn-ico" aria-hidden="true"><svg class="i"><use href="#i-flow"/></svg></span>
         <span class="quick-btn-txt">
           <strong>P2P Direkt-Tausch</strong>
-          <span>Dateien &amp; Texte direkt im WLAN · ohne Code</span>
+          <span>Einfach auf 2+ Geräten öffnen · ohne Link &amp; Code</span>
         </span>
         <svg class="i quick-btn-chev" aria-hidden="true"><use href="#i-chev-right"/></svg>
       </a>
@@ -1198,6 +1198,8 @@ textarea.pem { min-height: 130px; resize: vertical; white-space: pre; overflow: 
         <!-- Pipelines live inside each deployment (Deployments, Pipelines tab); a top-level slot stays free: href="#pipelines" data-tab="pipelines" -->
       </div></div>
       <div class="ng" data-group="data"><div class="nav-group" id="ng-data">Files &amp; Data</div><div class="ng-items" role="group" aria-labelledby="ng-data">
+        <a class="nav-ext" id="navCloudLink" href="http://192.168.0.250:8085/"><svg class="i" aria-hidden="true"><use href="#i-cloud"/></svg><span class="nav-label">SmartHome Cloud</span></a>
+        <a class="nav-ext" id="navDropLink" href="/drop/"><svg class="i" aria-hidden="true"><use href="#i-flow"/></svg><span class="nav-label">P2P Direkt-Tausch</span></a>
         <a class="nav-ext" id="directShareLink" href="/share/" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span class="nav-label"></span></a>
         <a title="Files" href="#files" data-tab="files"><svg class="i"><use href="#i-folder"/></svg><span class="nav-label">Files</span></a>
         <a title="Databases" href="#databases" data-tab="databases"><svg class="i"><use href="#i-db"/></svg><span class="nav-label">Databases</span></a>
@@ -2355,11 +2357,14 @@ $('#loginForm').onsubmit = async e => {
   finally { if (btn) btn.disabled = false; }
 };
 {
-  const cloudLink = $('#loginCloudLink');
-  if (cloudLink && location.hostname) {
+  if (location.hostname) {
     const proto = location.protocol === 'https:' ? 'https:' : 'http:';
     const host = location.hostname.includes(':') && !location.hostname.startsWith('[') ? `[${location.hostname}]` : location.hostname;
-    cloudLink.href = `${proto}//${host}:8085/`;
+    const cloudUrl = `${proto}//${host}:8085/`;
+    const cloudLink = $('#loginCloudLink');
+    if (cloudLink) cloudLink.href = cloudUrl;
+    const navCloud = $('#navCloudLink');
+    if (navCloud) navCloud.href = cloudUrl;
   }
 }
 

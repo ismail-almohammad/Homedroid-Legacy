@@ -163,5 +163,23 @@ Added pre-login quick-access buttons on `:8800` (**SmartHome Cloud** `:8085` + *
 - **SHA-256:** `c9490da7e667c2b429d8a8beb04d9ec2972612d9292b08d5aa51e9d97dd90cce`
 - **Verification Suites:** `169/169` Node.js dashboard/drop tests PASS (`tests/lan-drop.test.cjs` added), `10/10` Gradle JVM test suites PASS (`LanDropTest` added covering LAN security, discovery, text, WebRTC SDP/fallback, real-HTTP 1.5 MB zero-GC stream & cancel/abort), `lintDebug` & `lintVitalRelease` PASS (`0` errors).
 
+---
+
+## 8. Ultra-Lightweight Zero-Link Multi-Device P2P & Legacy Mobile Hardening (`v1.0.0-legacy.5`)
+
+- Removed all link-copying / URL-sharing UI from `/drop/` so exchanging files across **2 or more devices** simply requires opening `/drop/` simultaneously on those devices (with multi-select checkboxes + 1-tap **Alle auswählen** broadcast).
+- Added direct **SmartHome Cloud** (`:8085`) and **P2P Direkt-Tausch** (`/drop/`) entries in the logged-in dashboard sidebar alongside the pre-login screen.
+- Extended `LanDropCore.isLocalRequest()` with directly-attached interface CIDRs (`shareNetworks()`), allowing ISP global IPv6 LAN `/64` subnets (e.g. Vodafone Cable) while still blocking external internet / `CF-Connecting-IP`.
+- Hardened mobile & older-Android compatibility: `60 s` peer TTL + `15 s` low-power background heartbeat + silent `404` auto-rejoin (survives long Android Gallery file picking), `FileReader` fallback for `Blob.arrayBuffer()` (Chrome < 76), `oniceconnectionstatechange` support, automatic multi-file native stream progression, and boot-time gzip pre-warming for `/drop/`.
+
+### Real Motorola Moto C (`ZW3228HJW9`, `192.168.0.250`) Verification (`v1.0.0-legacy.5`)
+
+- **Assets:** `/drop/` **`3.9 KB`** gzipped (`9.2 ms` ETag 304), `/drop/app.js` **`10.6 KB`** gzipped (`8.6 ms` ETag 304).
+- **3-Browser Live Direct P2P Test (simultaneous multi-device send, zero links/codes):** Tab A (`Ismails-PC`) sent `1.50 MB` simultaneously to Tab B (`Xiaomi-Pad`, received in **`907 ms`**, `Empfangen (Direkt P2P)`) and Tab C (`Huawei-P10`, received in **`507 ms`**, `Empfangen (Direkt P2P)`).
+- **Zero-GC Stream Fallback Test:** `2.00 MB` random binary transferred byte-exact in `3.04 s` (`SHA-256` match, `0 MB` disk).
+- **Live Device State:** **`524 / 907 MB` RAM free** (`20 MB` ZRAM), **`22 °C`**, `dufs` (`1.27 MB`) + `proot` (`1.63 MB`) = `2.90 MB` RSS, `0` extra processes, **`0` logcat errors**.
+- **Release Artifact (`v1.0.0-legacy.5`):** `homedroid-legacy-1.0.0-legacy.5-armeabi-v7a.apk` (`43,840,811` bytes / `41.81 MB`), SHA-256 `213fa1b35e4c3b81096729a5d274d6bc65d29d81128e1c3f2e3244e05b76248b`; `169/169` Node.js tests PASS, `10/10` Gradle JVM suites PASS, `lintDebug` & `lintVitalRelease` 0 errors.
+
+
 
 
